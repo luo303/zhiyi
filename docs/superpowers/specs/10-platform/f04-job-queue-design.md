@@ -1,6 +1,6 @@
 # F04 PostgreSQL 持久任务与恢复技术方案
 
-- 状态：待架构审核；尚未实现
+- 状态：已批准待开发（2026-12-23）；尚未实现
 - 日期：2026-12-23
 - 前置：F00/F01
 - 责任：平台/Worker 负责人
@@ -9,7 +9,26 @@
 
 为文档入库、Embedding、索引发布、记忆提炼、复习生成、清理和恢复提供持久、可重入任务。API 不以进程内线程或内存队列保证任务完成；首期不引入 Redis/Kafka。
 
-## 2. 统一任务表
+## 2. 事务性 Outbox 与统一任务表
+
+### 2.1 本地事务边界
+
+所有“业务状态改变 + 需要后续工作”的操作必须在**同一个 PostgreSQL 本地事务**中写入业务记录、任务/outbox 和必要审计。禁止先提交业务记录、再另起事务创建任务，否则中间崩溃会永久丢失后续工作。
+
+```text
+BEGIN
+  写入业务状态/目标版本
+  写入 outbox_event（事实类型、聚合 ID、generation、event_id）
+  写入/关联 job_task（执行类型、幂等键、重试策略）
+  写入审计记录
+COMMIT
+```
+
+PG 外部没有“可回滚的 ES/MinIO/模型事务”。Outbox 保证工作不丢，但不自动保证只做一次；投递至少一次，handler 必须幂等。
+
+`outbox_events` 保存已提交事实：`id, owner_id, course_id?, event_type, aggregate_type, aggregate_id, generation, payload_json, job_task_id, created_at`。`job_tasks` 保存可执行状态；事件不可变，任务状态可重试。若一个任务只用于单次后台工作且事件审计已保存在领域事件表，可让任务行同时承载 outbox 语义，但必须满足同事务、稳定事件 ID、不覆盖审计历史和幂等消费。
+
+### 2.2 统一任务表
 
 ```text
 job_tasks
@@ -46,7 +65,7 @@ payload 只含资源 ID、稳定内容/配置指纹和必要的非秘密参数�
 1. 短事务选取一个 `PENDING` 或到期 `RETRY_WAIT`，或租约已过期的 `LEASED` 任务，`FOR UPDATE SKIP LOCKED`。
 2. `attempts += 1`，生成随机 `lease_token`，设置 `status=LEASED`、`lease_owner` 和过期时间；提交。
 3. handler 开始执行，后台按固定间隔续租；续租条件为 `(id, lease_token)`，失败即失去任务所有权。
-4. 长步骤分批执行，每批之后检查租约和取消状态；提交业务写入前用同一事务验证租约。
+4. 长步骤分批执行，每批之后检查租约、取消状态和目标 `generation`；提交业务写入前用同一事务验证 `(task_id, lease_token, attempts)` 和目标代次。影响行数为零表示失去任务所有权，不能提交结果。
 5. 成功在同一事务写业务结果、任务 `SUCCEEDED` 和必要 outbox/审计；失败按分类重试。
 
 默认建议租约 60 秒、心跳 20 秒、最大 5 次尝试；真实任务执行上限和批大小经压测调整。退避为 `min(300, 2 ** (attempts - 1)) + random(0, 5)` 秒；所有常量在设置中，不藏在 handler。

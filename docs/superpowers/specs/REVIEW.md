@@ -2,7 +2,7 @@
 
 - 日期：2026-12-23
 - 分支：`docs/team-implementation-specifications`
-- 状态：待架构负责人审核；未推送、未开发功能
+- 状态：架构负责人已于 2026-12-23 审核通过；准备推送设计分支，未开发功能
 
 ## 1. 本次交付范围
 
@@ -30,8 +30,8 @@
 
 ## 3. 已做出的架构决定
 
-- 模块化 FastAPI + 独立 Worker，PG 租约任务，不引入微服务/Redis/Kafka。
-- 每文档版本独立 ES 索引，课程活动别名 + owner/course/活动版本过滤。
+- 模块化 FastAPI + 独立 Worker，PG 事务性 Outbox + 租约任务，不引入微服务/Redis/Kafka。
+- 每文档版本独立 ES 索引，课程活动别名 + owner/course/活动版本过滤；独立发布代次防止旧 Worker 覆盖。
 - 默认 COURSE_ONLY；通用知识独立字段/区域，不进入课程引用和复习卡。
 - 引用从 PG chunk/定位验证，模型不能伪造 URL、版本或 quote。
 - 记忆分为事件/候选/ACTIVE；关闭开关后旧 Worker 不能生效。

@@ -1,6 +1,6 @@
 # 共享数据模型与迁移技术方案
 
-- 状态：待架构审核；是字段与关系设计，不是已执行 DDL
+- 状态：已批准待开发（2026-12-23）；是字段与关系设计，不是已执行 DDL
 - 日期：2026-12-23
 - 前置：F00–F13 各功能规格
 
@@ -14,8 +14,8 @@
 | --- | --- | --- |
 | 身份/课程 | users, auth_sessions, courses | F02/F03 |
 | 模型 | model_profiles, model_credentials | F11 |
-| 文档 | documents, document_versions, document_version_events, chunks, embedding_batches | F05/F06 |
-| 任务 | job_tasks, idempotency_records | F00/F04 |
+| 文档 | documents, document_versions, document_version_events, index_publications, chunks, embedding_batches | F05/F06 |
+| 任务 | job_tasks, outbox_events, idempotency_records | F00/F04 |
 | 会话/检索 | conversations, messages, citations, retrieval_traces, ui_blocks | F07/F08/F12 |
 | 记忆 | learning_events, memory_candidates, memories, course_topics（后续） | F09 |
 | 复习 | review_cards, review_card_sources, review_schedules, review_logs, quizzes, quiz_questions, quiz_question_sources, quiz_attempts | F10 |
@@ -47,7 +47,7 @@ job_tasks → aggregate（逻辑引用，不跨多态强外键）
 
 ## 5. 状态定义唯一来源
 
-- 文档版本：F05/F06，ACTIVE 仅完整发布后。
+- 文档版本：F05/F06，ACTIVE 仅完整发布后；`index_publications` 独立记录 VERIFIED/PUBLISHING/PUBLISHED，generation 防止旧 Worker 覆盖新决定。
 - 任务：F04，租约状态与业务状态分开。
 - 消息：F08，COMPLETED 不包含截断/失败前缀。
 - 记忆：F09，只有 ACTIVE 可读取。
@@ -64,6 +64,7 @@ job_tasks → aggregate（逻辑引用，不跨多态强外键）
 - 当前记忆：同主题 ACTIVE 部分唯一索引，更新时锁目标主题。
 - 复习调度 card_id 唯一，提交锁行；日志 `(card_id, reviewed_at, id)`。
 - ES 别名/索引名和 MinIO key 全局唯一且服务端生成。
+- 发布：`(document_id, generation)` 唯一，业务目标状态与 outbox 同事务写入；提交要求 generation/lease 条件匹配。
 
 ## 7. 迁移策略
 
