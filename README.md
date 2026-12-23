@@ -99,6 +99,27 @@ docker.elastic.co/kibana/kibana:8.15.3   # 可选检索调试
 
 当前没有任何实测指标。未运行的项目将标为 `NOT_RUN`，不会用预设分数或演示效果替代评测。
 
+## Git 开发规范
+
+每个功能使用独立分支，不直接在 `main` 开发或提交：
+
+```bash
+git switch main
+git switch -c feature/<short-name>
+# 开发、测试并检查 diff 后提交到当前功能分支
+git push -u origin feature/<short-name>
+```
+
+随后由开发者本人在 GitHub 创建 PR，经远程分支保护和检查后合并到 `main`。当前仓库尚未配置远程地址，以上 `origin` 命令需在实际远程配置后使用，本阶段不执行推送。
+
+本仓库提供 `.githooks/pre-push`，阻止推送本地 `main`。克隆后执行以下命令启用：
+
+```bash
+git config core.hooksPath .githooks
+```
+
+该 hook 是本地防误操作措施，不替代 GitHub 的 `main` 分支保护、PR 审查和必需状态检查。它也不能替代开发者遵守“功能提交只在功能分支”的规则。
+
 ## 隐私与安全边界
 
 课程资料、对话和学习记忆默认属于个人数据。实现时所有访问都需后端用户/课程授权；模型供应商的数据发送范围需明确配置；上传文件和模型生成内容按不可信输入处理。
