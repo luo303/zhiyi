@@ -3,7 +3,7 @@
 - 状态：首期范围与模型接入方向已确认；总体设计待最终确认，当前只编写规格，不开发功能
 - 日期：2026-12-23
 - 文档范围：总体架构、基础设施、文档入库、检索问答、数据与接口
-- 配套规格：[长期记忆、复习与智能界面](2026-12-23-learning-experience-design.md)、[评测设计](2026-12-23-evaluation-design.md)
+- 配套规格：[长期记忆、复习与智能界面](../30-learning-experience/learning-experience-design.md)、[评测设计](../40-evaluation/evaluation-design.md)
 
 ## 1. 项目意图
 
@@ -488,4 +488,4 @@ GenerationProvider.generate(request: GenerationRequest, credential: DecryptedCre
 6. 智能界面 Schema/组件白名单/断流降级测试和实际界面演示。
 7. 固定配置、数据集版本、原始逐例结果、错误记录、报告和已知限制。
 
-功能“代码写完”或单次演示成功不等于验收完成。详细标准见[评测设计](2026-12-23-evaluation-design.md)。
+功能“代码写完”或单次演示成功不等于验收完成。详细标准见[评测设计](../40-evaluation/evaluation-design.md)。

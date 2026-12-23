@@ -30,9 +30,13 @@
 
 设计细节：
 
-- [系统总体设计](docs/superpowers/specs/2026-12-23-system-design.md)
-- [长期记忆、复习与智能界面](docs/superpowers/specs/2026-12-23-learning-experience-design.md)
-- [评测设计](docs/superpowers/specs/2026-12-23-evaluation-design.md)
+- [技术方案审核包](docs/superpowers/specs/REVIEW.md)（架构负责人审核入口）
+- [技术规格总索引](docs/superpowers/specs/README.md)（按架构、平台、核心功能、学习体验、评测分类）
+- [系统总体设计](docs/superpowers/specs/00-overview/system-design.md)
+- [团队交付与功能拆分](docs/superpowers/specs/00-overview/team-delivery-design.md)
+- [F00 共享工程与 API 契约](docs/superpowers/specs/10-platform/f00-shared-contracts-design.md)
+- [长期记忆、复习与智能界面](docs/superpowers/specs/30-learning-experience/learning-experience-design.md)
+- [评测设计](docs/superpowers/specs/40-evaluation/evaluation-design.md)
 - [开发与 SDD 约束](AGENTS.md)
 
 ## 拟定架构
@@ -110,7 +114,7 @@ git switch -c feature/<short-name>
 git push -u origin feature/<short-name>
 ```
 
-随后由开发者本人在 GitHub 创建 PR，经远程分支保护和检查后合并到 `main`。当前仓库尚未配置远程地址，以上 `origin` 命令需在实际远程配置后使用，本阶段不执行推送。
+随后由开发者本人在 GitHub 创建 PR，经远程分支保护和检查后合并到 `main`。当前已配置 `origin` 和远程 `main`；本次设计分支需审核通过后再推送，功能开发尚未开始。
 
 本仓库提供 `.githooks/pre-push`，阻止推送本地 `main`。克隆后执行以下命令启用：
 
@@ -136,4 +140,4 @@ git config core.hooksPath .githooks
 - 生成模型采用用户 BYOK，前端配置页填写兼容接口、模型名和密钥；后端加密保存且不回显，浏览器不直接调用模型。
 - 当前首期范围为个人私有课程、无教师端、无 OCR，支持 DOCX/PPTX/PDF/Markdown。
 - 通用知识辅助默认关闭，开启后与课程引用回答明确分区；课程事实、复习卡仍只能来自课程资料。
-- 总体设计确认后，再编写详细实施计划并进入开发。
+- F00–F14 功能技术与实现方案已形成待审核稿；你审核通过后推送设计分支，再编写文件级实施计划并分功能分支开发。

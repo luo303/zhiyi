@@ -1,0 +1,101 @@
+# F04 PostgreSQL 持久任务与恢复技术方案
+
+- 状态：待架构审核；尚未实现
+- 日期：2026-12-23
+- 前置：F00/F01
+- 责任：平台/Worker 负责人
+
+## 1. 目标
+
+为文档入库、Embedding、索引发布、记忆提炼、复习生成、清理和恢复提供持久、可重入任务。API 不以进程内线程或内存队列保证任务完成；首期不引入 Redis/Kafka。
+
+## 2. 统一任务表
+
+```text
+job_tasks
+  id UUID PK,
+  owner_id UUID NOT NULL,
+  course_id UUID NULL,
+  task_type VARCHAR(64) NOT NULL,
+  aggregate_type VARCHAR(40) NOT NULL,
+  aggregate_id UUID NOT NULL,
+  idempotency_key VARCHAR(160) NOT NULL,
+  payload_json JSONB NOT NULL,
+  status VARCHAR(24) NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL,
+  lease_owner VARCHAR(128) NULL,
+  lease_token UUID NULL,
+  lease_expires_at TIMESTAMPTZ NULL,
+  next_attempt_at TIMESTAMPTZ NOT NULL,
+  started_at, completed_at, last_heartbeat_at NULL,
+  last_error_code VARCHAR(80) NULL,
+  last_error_detail TEXT NULL,
+  created_at, updated_at TIMESTAMPTZ,
+  UNIQUE(task_type, aggregate_id, idempotency_key)
+```
+
+索引：`(status, next_attempt_at)`、`(aggregate_type, aggregate_id)`、`(owner_id, course_id, created_at)`。状态：`PENDING / LEASED / RETRY_WAIT / SUCCEEDED / FAILED / DEAD_LETTER / CANCELLED`。
+
+payload 只含资源 ID、稳定内容/配置指纹和必要的非秘密参数，不含明文密钥、完整对话或大文件。`owner_id/course_id` 由创建时服务端验证，Worker 执行时重新加载并检查资源当前归属/状态。
+
+## 3. 领取与租约
+
+单 Worker 流程：
+
+1. 短事务选取一个 `PENDING` 或到期 `RETRY_WAIT`，或租约已过期的 `LEASED` 任务，`FOR UPDATE SKIP LOCKED`。
+2. `attempts += 1`，生成随机 `lease_token`，设置 `status=LEASED`、`lease_owner` 和过期时间；提交。
+3. handler 开始执行，后台按固定间隔续租；续租条件为 `(id, lease_token)`，失败即失去任务所有权。
+4. 长步骤分批执行，每批之后检查租约和取消状态；提交业务写入前用同一事务验证租约。
+5. 成功在同一事务写业务结果、任务 `SUCCEEDED` 和必要 outbox/审计；失败按分类重试。
+
+默认建议租约 60 秒、心跳 20 秒、最大 5 次尝试；真实任务执行上限和批大小经压测调整。退避为 `min(300, 2 ** (attempts - 1)) + random(0, 5)` 秒；所有常量在设置中，不藏在 handler。
+
+## 4. 可重入与崩溃恢复
+
+handler 按“步骤 + 稳定内容键”幂等：
+
+- 解析产物：`document_version_id + parser_profile + content_hash`。
+- 切片：`document_version_id + chunking_profile + chunk_id`。
+- Embedding：`embedding_profile + chunk content hash` 批次记录。
+- 记忆/卡片：来源事件 ID/请求幂等键。
+- 清理：目标不存在也视为成功。
+
+任务租约过期不代表上一次外部调用未发生。恢复者必须容忍重复 Embedding、重复 ES bulk 和重复 MinIO 写入，以稳定 ID 覆盖/核对而不是新增无身份副本。
+
+定期恢复任务：
+
+- 把异常超时消息标为 `INTERRUPTED`；不将半截流标成功。
+- 把超期未续租任务留给重新领取；超过 max attempts 标 `DEAD_LETTER`。
+- 核对 DB 活动版本 ↔ ES 别名 ↔ MinIO 对象，创建可重放修复任务。
+- 清理超过保留期的临时文件和孤儿对象；永久删除前验证无数据库引用。
+
+## 5. 错误分类
+
+| 类型 | 例子 | 行为 |
+| --- | --- | --- |
+| 不可恢复 | 不支持格式、损坏/加密文件、权限失效、Schema 永久不兼容 | `FAILED`，保留安全错误码 |
+| 可重试 | 429、5xx、网络超时、临时 DB/ES/MinIO 错误 | `RETRY_WAIT` + 退避 |
+| 配置失效 | Embedding/BYOK 缺失、模型/维度不符 | `FAILED` 或等待明确修复后人工重放，不无限扣费 |
+| 超出资源 | 文件/页数/对象数/token/响应超过上限 | `FAILED`，记录限制类型 |
+| 取消 | 用户删除/归档、记忆关闭、目标版本被替代 | `CANCELLED`，不做新业务副作用 |
+
+上游原始响应仅保留有限、脱敏摘要。重放 `DEAD_LETTER` 由运维命令创建新 attempt 记录，不能修改历史日志掩盖失败。
+
+## 6. Worker 管理与 API
+
+- `python -m app.worker` 作为拟定独立入口，启动时注册固定 handler 白名单，不接受任务 payload 动态 import。
+- 优雅停止：停止领取，等待当前短步骤完成或租约让出；不强杀正在写事务的进程作为正常流程。
+- 单任务只允许一个有效租约；不同 Worker 可并发不同任务。所有共享计数采用原子更新。
+- 用户可见文档状态来自业务版本表，不直接暴露 lease token/Worker hostname。
+- 运维接口只在开发/受保护部署开放，可查看有限错误、重放死信和恢复一致性，不对普通学生暴露。
+
+## 7. 验收
+
+1. 多 Worker 竞争领取，无同一有效任务被同时领取。
+2. 心跳失败/进程崩溃后另一 Worker 接管；旧 Worker 不能提交业务结果。
+3. 幂等重试不重复 chunk、记忆、卡片或调度；外部调用重复不会造成重复业务效果。
+4. 网络错误、429、永久解析错误、模型配置失效分别进入正确状态。
+5. 删除/取消后不能发布索引、写入记忆或激活卡片。
+6. DB/ES/MinIO 中间步骤崩溃可由一致性任务收敛，无法收敛时停止受影响问答。
+7. 任务日志无密钥和完整敏感上下文。
