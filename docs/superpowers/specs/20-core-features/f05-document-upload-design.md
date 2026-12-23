@@ -21,7 +21,8 @@ title VARCHAR(255) NOT NULL,
 current_version_id UUID NULL,
 status VARCHAR(24) NOT NULL,
 created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ,
-deleted_at TIMESTAMPTZ NULL, version INTEGER NOT NULL DEFAULT 1
+deleted_at TIMESTAMPTZ NULL, version INTEGER NOT NULL DEFAULT 1,
+publication_generation INTEGER NOT NULL DEFAULT 0
 ```
 
 ### `document_versions`

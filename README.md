@@ -32,6 +32,7 @@
 
 - [技术方案审核包](docs/superpowers/specs/REVIEW.md)（架构负责人审核入口）
 - [技术规格总索引](docs/superpowers/specs/README.md)（按架构、平台、核心功能、学习体验、评测分类）
+- [团队实施计划入口](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)（待审核的文件级计划，尚未执行）
 - [系统总体设计](docs/superpowers/specs/00-overview/system-design.md)
 - [团队交付与功能拆分](docs/superpowers/specs/00-overview/team-delivery-design.md)
 - [F00 共享工程与 API 契约](docs/superpowers/specs/10-platform/f00-shared-contracts-design.md)
@@ -140,4 +141,4 @@ git config core.hooksPath .githooks
 - 生成模型采用用户 BYOK，前端配置页填写兼容接口、模型名和密钥；后端加密保存且不回显，浏览器不直接调用模型。
 - 当前首期范围为个人私有课程、无教师端、无 OCR，支持 DOCX/PPTX/PDF/Markdown。
 - 通用知识辅助默认关闭，开启后与课程引用回答明确分区；课程事实、复习卡仍只能来自课程资料。
-- F00–F14 功能技术与实现方案已形成待审核稿；你审核通过后推送设计分支，再编写文件级实施计划并分功能分支开发。
+- F00–F14 功能技术与实现方案已于 2026-12-23 审核通过，设计分支已推送；文件级实施计划单独审核，批准后才分功能分支开发。

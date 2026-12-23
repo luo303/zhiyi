@@ -76,7 +76,7 @@ version INTEGER
 
 - 生成后服务端保存答案和解释，前端 `GET /quizzes/{id}` 只返回 quiz_id、题目、选项、来源引用和版本。
 - 作答前 SSE/HTML/客户端初始状态均不包含 correct_answers/explanations，不用 CSS 隐藏代替保密。
-- `POST /quizzes/{id}/attempts` 接收 `{answers, idempotency_key}`；服务端计算单选正误、分数和解释，保存后返回。
+- `POST /quizzes/{id}/attempts` 使用 Header `Idempotency-Key`，Body 为 `{answers}`；服务端计算单选正误、分数和解释，保存后返回。与其他写接口一样，不在请求体重复定义另一套幂等键。
 - 非客观题仅允许自评/人工反馈，不让模型自由判分后直接改 MASTERY。
 - 重复提交同 key 返回原结果；不同答案同 key 409；不同尝试保留历史。
 

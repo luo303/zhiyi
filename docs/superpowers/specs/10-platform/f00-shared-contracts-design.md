@@ -1,6 +1,6 @@
 # F00 共享工程与 API 契约设计
 
-- 状态：架构提案，待团队确认；尚无应用实现
+- 状态：已批准待开发（2026-12-23）；尚无应用实现
 - 日期：2026-12-23
 - 前置：[团队交付设计](../00-overview/team-delivery-design.md)、[总体设计](../00-overview/system-design.md)
 - 所有者：平台/架构负责人；所有功能共同遵守
@@ -39,6 +39,7 @@ deploy/               # 基础设施和完整部署 Compose
 
 - 领域层不导入 FastAPI、SQLAlchemy 模型、requests/httpx 或模型 SDK。
 - 服务层负责事务，路由/Worker 不各自拼接隐式事务。
+- 实施计划的待审核技术决定：首版统一使用 SQLAlchemy 2 同步 Session + psycopg，API 在线程池执行有界同步 DB 工作，Worker 使用同步事务与 async 模型 adapter 的显式边界；不得让同一请求/任务的 Session 跨线程或跨事件循环使用。若实施探测需改为 async SQLAlchemy，先更新本条、F01/F04 和迁移/测试计划再实现，不允许两个分支各自选择。
 - 前端不能导入私有课件、评测金标准、密钥或后端内部模块。
 - 迁移只能由指定平台负责人合并；功能分支不得重写已合并迁移。
 

@@ -1,6 +1,6 @@
 # 知忆团队交付与功能拆分设计
 
-- 状态：团队设计稿，待架构负责人确认；不是功能已实现声明
+- 状态：已批准待开发（2026-12-23）；不是功能已实现声明
 - 日期：2026-12-23
 - 读者：项目负责人、架构师、后端、前端、Worker/检索、评测与部署负责人
 - 前置文档：[总体设计](system-design.md)、[学习体验设计](../30-learning-experience/learning-experience-design.md)、[评测设计](../40-evaluation/evaluation-design.md)
@@ -53,7 +53,7 @@
 | F13 | 离线评测与报告 | 数据版本、基线、逐例结果、评审校准、消融报告 | F01–F12 按层接入 | [规格](../40-evaluation/f13-evaluation-implementation-design.md) |
 | F14 | 安全、可观测与完整部署验收 | 日志脱敏、资源限制、健康检查、部署回归 | 全部功能按阶段接入 | [规格](../10-platform/f01-f14-infrastructure-deployment-design.md) |
 
-**当前状态**：F00–F14 的功能实现方案已编写，待架构负责人审核。应用代码、冻结的 OpenAPI/UI Schema 文件、真实依赖锁定和文件级实施计划仍不存在；它们应在规格批准后产生，不能预先宣称已经验证。
+**当前状态**：F00–F14 的功能实现方案已编写并获批准。应用代码、冻结的 OpenAPI/UI Schema 文件和真实依赖锁定仍不存在；文件级实施计划单独存放于 `docs/superpowers/plans/`，不能预先宣称已经验证。
 
 ## 4. 每个功能规格必须回答的问题
 

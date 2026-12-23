@@ -4,6 +4,8 @@
 
 **架构审核入口：[REVIEW.md](REVIEW.md)**。
 
+**文件级实施计划：[团队实施计划入口](../plans/2026-12-23-team-implementation-roadmap.md)**。
+
 ## 阅读顺序
 
 1. 项目负责人先读 `00-overview/` 的范围、架构与交付阶段。

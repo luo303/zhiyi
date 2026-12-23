@@ -49,7 +49,7 @@ created_at, completed_at
 
 1. 验证会话、课程未归档、正文长度、回答模式和用户生成配置。
 2. 同一事务创建用户消息、助手占位、请求幂等记录与处理任务/租约标识。
-3. 重复 key 同请求返回原 assistant ID 和状态；不同请求体 409；处理中不再次调用模型。
+3. 重复 key 同请求返回原 assistant ID 和状态；不同请求体 409；处理中不再次调用模型。首次请求返回 SSE；处理中重复请求返回 `202 application/json` 的 `{message_id,status}`，已完成或已终结的重复请求返回 `200 application/json` 的最终消息，客户端不通过重复 POST 拼接第二条流。
 4. 课程无活动文档返回可读资料不足，不进入通用知识冒充课程答案。
 5. 生成完成以同一事务保存最终 assistant、引用、UI 块、检索 trace、事件快照和学习事件触发记录。
 
@@ -96,7 +96,7 @@ created_at, completed_at
 1. chunk 属于 owner/course、本次候选、活动版本。
 2. `quote` 在 chunk 原文规范化后精确匹配；不接受模型自造 document URL/页码。
 3. locator 从 PG 解析元数据读取，而非模型输出；显示序号由服务端分配。
-4. `answer_start/end` 是课程回答纯文本的 UTF-16 半开区间，前端用同一规则高亮；不偏移到 general_content。
+4. `answer_start/end` 是课程回答纯文本中对应 `[n]` 引用标记的 UTF-16 半开区间（包含方括号和序号），由服务端根据 `display_order` 定位；前端用同一规则高亮，不偏移到 general_content。
 5. 未通过校验的引用不返回有效引用；关键事实完全无有效引用则降级为资料不足，不用假来源装饰。
 
 `GET /api/v1/messages/{id}` 返回完整分区、引用和状态；`GET /api/v1/documents/{id}/content?version_id=&chunk_id=` 再次校验用户/课程/消息可见性，返回固定版本原文/短期 URL 和定位。归档版本历史引用可定位，永久删除后明确来源不可用。
@@ -127,7 +127,7 @@ error {message_id,sequence,code,retryable,status}
 - 客户端 `POST /messages/{id}/cancel`：服务端设置取消请求，adapter 收到 abort 后停止；最终状态 CANCELLED/已完成取决于竞态。
 - 仅关闭浏览器不等于取消成功；恢复 Worker 将超时 PROCESSING 标 INTERRUPTED。
 - FAILED/INTERRUPTED 的“重试”显式创建新 assistant attempt，保留 `parent_message_id` 和原请求关联；不覆盖旧错误。
-- 达到模型输出上限标 `TRUNCATED/FAILED`，不将半截回答标 COMPLETED。
+- 达到模型输出上限时使用 `status=FAILED`、`failure_code=OUTPUT_TRUNCATED`；`TRUNCATED` 仅作为评测结果分类，不新增另一套消息状态，也不将半截回答标 COMPLETED。
 - 完成事务失败时不宣称成功；检索/引用/UI 可恢复，模型重复调用通过请求状态和 attempt 记录控制。
 
 ## 9. 前端页面状态

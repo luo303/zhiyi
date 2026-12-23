@@ -22,7 +22,8 @@ base_url TEXT, model_name VARCHAR(200),
 parameters_json JSONB, status VARCHAR(24),
 is_default BOOLEAN DEFAULT FALSE,
 capabilities_json JSONB, last_verified_at TIMESTAMPTZ NULL,
-last_error_code VARCHAR(80) NULL, created_at, updated_at, deleted_at
+last_error_code VARCHAR(80) NULL, version INTEGER NOT NULL DEFAULT 1,
+created_at, updated_at, deleted_at
 ```
 
 Embedding profile 为部署级只读投影，不暴露部署密钥。生成 profile 必须 owner_id=当前用户；`purpose ∈ chat/learning`。每用户最多一个默认 chat profile，learning 可空并回退到默认 chat。

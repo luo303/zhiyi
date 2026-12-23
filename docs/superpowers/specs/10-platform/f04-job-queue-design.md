@@ -103,7 +103,7 @@ handler 按“步骤 + 稳定内容键”幂等：
 
 ## 6. Worker 管理与 API
 
-- `python -m app.worker` 作为拟定独立入口，启动时注册固定 handler 白名单，不接受任务 payload 动态 import。
+- `python -m app.worker` 作为拟定独立入口，启动时注册固定 handler 白名单，不接受任务 payload 动态 import。使用包入口保证 `backend/app/worker/__main__.py` 可被模块运行器发现；实际工作目录、安装方式和经验证命令由 T00/T03 写入 README。
 - 优雅停止：停止领取，等待当前短步骤完成或租约让出；不强杀正在写事务的进程作为正常流程。
 - 单任务只允许一个有效租约；不同 Worker 可并发不同任务。所有共享计数采用原子更新。
 - 用户可见文档状态来自业务版本表，不直接暴露 lease token/Worker hostname。
