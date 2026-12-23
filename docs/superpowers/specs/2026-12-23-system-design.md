@@ -42,7 +42,7 @@
 
 ### 2.3 反目标
 
-- 索引未完成却显示文档“可用”。
+- 索引未完成却显示文档“可用”。内部版本状态只有完整发布后为 `ACTIVE`，界面统一称“就绪”。
 - 引用存在但不能回到对应文档版本与位置。
 - 将模型推断的学习情况当作永久事实。
 - 把 A 课程的内容、对话或记忆用于 B 课程回答。
@@ -132,6 +132,22 @@ deploy/
 - 应用运行环境建议 Python 3.12 + FastAPI + SQLAlchemy 2 + Alembic + Pydantic 2 + pytest；前端 React + TypeScript + Vite。具体小版本在实施计划阶段根据本机可用安装源锁定。
 - 不额外引入队列、OCR、Reranker 或模型推理镜像。
 
+### 5.1 开发与部署运行边界
+
+| 组件 | 本地开发 | 部署/完整验收 |
+| --- | --- | --- |
+| PostgreSQL / ES / MinIO / 可选 Kibana | Docker Compose 启动本机既有镜像 | Docker Compose 启动相同锁定镜像 |
+| FastAPI | 本机 Python 虚拟环境运行，启用热重载，可断点调试 | 由项目后端 Dockerfile 构建镜像并运行 |
+| Python Worker | 本机独立进程，代码修改后可快速重启 | 与后端共享应用镜像、使用独立 Worker 命令 |
+| React | 本机 Vite Dev Server，热更新 | 前端构建为静态产物，由项目镜像中的 Web 服务器托管 |
+| 配置 | `.env` 指向宿主机映射的独立基础设施端口 | Compose 内部服务名与端口，密钥经部署环境注入 |
+
+- `deploy/compose.infra.yml`（拟定）只管理基础设施，供日常开发使用；`compose.yaml`（拟定）负责完整部署。两份配置复用同一基础设施定义/环境约束，避免版本漂移。
+- 开发时后端和 Worker 连接 `localhost` 的映射端口，容器内服务连接 Compose 网络服务名；配置通过环境变量区分，不改业务代码。
+- 本机 Python/Node 版本与依赖锁定文件一致；不为了热更新牺牲 Worker 的独立进程与任务持久性。
+- 部署时使用项目自己的 Dockerfile 构建前后端镜像；这不属于“重新拉取其他版本基础设施镜像”。完整上线/验收前用部署模式再跑一遍关键链路。
+- 基础设施容器由 Compose 显式创建/启动；日常停止知忆容器只针对 `zhiyi-*` 项目资源，不操作其他项目。
+
 ## 6. 文档入库链路
 
 ### 6.1 状态与流程
@@ -149,21 +165,21 @@ deploy/
   → 构建新 ES 索引并批量写入
   → ES 刷新后核对 chunk 数与文档版本映射
   → 原子切课程活动索引别名；旧版本停止参与检索
-  → 文档 READY
+  → 文档 ACTIVE（对外显示“就绪”）
 ```
 
 `Document` 表示学生看到的一个资料条目，`DocumentVersion` 表示每次不可变上传及对应解析结果。一个课程具有活动索引别名，文档更新通过新版本完成，不在原切片上就地修改。
 
-文档显示状态：`UPLOADING → QUEUED → PARSING → CHUNKING → EMBEDDING → INDEXING → READY`；失败进入 `FAILED`，停用进入 `ARCHIVED`。任务另有 `PENDING / LEASED / RETRY_WAIT / SUCCEEDED / FAILED / DEAD_LETTER`，避免把文档业务状态与执行租约混为一谈。
+文档显示状态：`UPLOADING → QUEUED → PARSING → CHUNKING → EMBEDDING → INDEXING → READY → ACTIVE`；旧版本进入 `RETIRING → ARCHIVED`，失败进入 `FAILED`。文档条目对外展示当前激活版本的 `ACTIVE` 为“就绪”，没有激活版本时展示最近版本的阶段/失败。任务另有 `PENDING / LEASED / RETRY_WAIT / SUCCEEDED / FAILED / DEAD_LETTER`，避免把文档业务状态与执行租约混为一谈。
 
 - 初次实现接受 API 完整上传并计算哈希，文件上限建议 50 MiB、单批最多 20 个；最终常量在文档 Spec 中配置化。分片上传非首期。
 - 数据库事务先提交版本与任务，再对 MinIO 做完整写入的情况可能产生孤儿对象，因此具体实现采用“对象先写入、事务后提交、定期核对孤儿”的顺序，并在状态未提交前不发布检索入口。API 失败返回明确状态，不假装入库成功。
 - Worker 临时文件限制在受控目录，清理无论成功失败都执行；解析器不执行宏、不渲染主动内容、不跟随文档内远程资源。
 - 无文本层 PDF、加密文档、损坏文件、空文档进入可解释的 `FAILED`，返回用户可读错误码；不静默丢页。
 - 文件下载后必须完成解析再删除临时副本；原文保留到用户明确删除并按保留策略清理。
-- 首期采用**每个文档版本一个 ES 索引 + 每课程一个活动别名**。别名包含该课程所有有效版本的索引，并始终带 `course_id/owner_id` 过滤；新增版本采用“完整索引校验 → 别名原子 add → DB 短事务激活版本”的顺序。若 DB 提交失败则补偿撤销别名并记录待核对任务，未完成核对前不假装 READY。
-- 替换版本时先在 DB 标记旧版本 `RETIRING`，阻止其用于新回答；同一 ES 别名操作中移除旧索引、加入已完整校验的新索引，再更新当前版本。已有回答仍通过其固定 `document_version_id` 读取原文，直到按保留策略清理。
-- 删除文档时先在 DB 撤销活动状态，再移除别名中的对应索引；重建期间不允许从物理全量索引绕过别名查询。
+- 首期采用**每个文档版本一个 ES 索引 + 每课程一个活动别名**。别名包含该课程所有有效版本的索引，并始终带 `course_id/owner_id` 过滤；新增版本采用“完整索引校验 → 别名原子 add → DB 短事务激活版本”的顺序。若 DB 提交失败则补偿撤销别名并记录待核对任务，未完成核对前不将新版本标记为 ACTIVE。
+- 替换版本时先在 DB 标记旧版本 `RETIRING`，阻止其用于新回答；同一 ES 别名操作中移除旧索引、加入已完整校验的新索引，再更新当前版本。若 DB 与别名操作之间崩溃，一致性修复以“DB 已激活版本集合”为收敛目标重放别名变更；修复中暂停该文档的新问答，其他健康文档仍可使用。已有回答仍通过其固定 `document_version_id` 读取原文，直到按保留策略清理。
+- 删除文档时先在 DB 撤销活动状态，再移除别名中的对应索引；新问答只读取 DB 已激活版本对应的别名索引。ES 过滤同时约束活动 `document_version_id` 集合，防止别名尚未修复时误召回旧版本；重建期间不允许从物理全量索引绕过别名查询。
 - 索引名包含课程、版本和内容配置哈希，全部查询通过课程别名及过滤条件；崩溃后的别名/DB 差异由一致性修复任务处理，修复失败时课程暂停新回答而非检索错误数据。
 
 ### 6.2 统一解析与切分
@@ -284,10 +300,12 @@ SSE 事件包括 `message_started`、`retrieval_completed`、`answer_delta`、`c
 | 实体 | 关键字段与规则 |
 | --- | --- |
 | `users` | `id, email, password_hash, created_at`；邮箱规范化后唯一；不保存明文密码 |
-| `courses` | `id, owner_id, title, description, active_index_alias, embedding_profile, created_at, archived_at` |
+| `auth_sessions` | `id, user_id, token_hash, csrf_token_hash, expires_at, revoked_at`；数据库只保存令牌哈希，Cookie 保存随机原始令牌 |
+| `courses` | `id, owner_id, title, description, active_index_alias, embedding_profile, memory_capture_enabled, personalization_enabled, created_at, archived_at` |
 | `documents` | `id, course_id, title, current_version_id, status, created_at, deleted_at` |
 | `document_versions` | `id, document_id, version_no, object_key, sha256, size_bytes, media_type, parser_profile, chunking_profile, index_name, status, failure_code`；状态含 `UPLOADING/PROCESSING/READY/ACTIVE/RETIRING/ARCHIVED/FAILED`，文档列表只展示当前激活版本 |
 | `ingestion_tasks` | 见 6.3；任务类型、租约、尝试次数与错误完整可查 |
+| `job_tasks` | 通用持久任务表，复用相同租约协议，处理记忆提炼、对象/索引清理、一致性修复和超时消息恢复；以 `task_type + aggregate_id + idempotency_key` 防止副作用重复 |
 | `chunks` | 保存每版本 chunk 清单、稳定 ID、哈希、定位、Embedding 状态和必要原文锚点。PG 保存 chunk 原文与定位用于引用校验/重建；完整解析产物存 MinIO，ES 保存检索副本，避免每次引用都读解析结果或依赖易失索引 |
 | `conversations` | `id, course_id, owner_id, title, summary, summary_through_message_id, created_at, archived_at` |
 | `messages` | `id, conversation_id, role, content, status, request_id, parent_message_id, model_metadata, created_at`；内容按追加事件保存，订正不抹除审计历史 |
@@ -299,7 +317,7 @@ SSE 事件包括 `message_started`、`retrieval_completed`、`answer_delta`、`c
 | `review_cards` | 题目、答案、来源 chunk、生成配置、状态和版本 |
 | `review_schedules` | 当前 FSRS 状态、到期时间、最近评价 |
 | `review_logs` | 每次作答不可变日志、评分、耗时、调度前后状态 |
-| `model_profiles` | 可配置模型用途、供应商标识、模型名、版本、参数和启用状态；密钥仅存环境变量 |
+| `model_profiles` | 部署级模型用途、供应商标识、模型名、版本、参数和启用状态；不属于学生可编辑资源，密钥仅存环境变量 |
 | `evaluation_runs` | 数据集版本、Git 提交、应用/模型配置指纹、指标摘要、报告位置、时间 |
 
 - 所有课程子资源都必须能通过父级关系证明属于 `owner_id`；访问采用后端查询约束而非信任请求体。
@@ -341,10 +359,14 @@ GenerationProvider.generate(request: GenerationRequest) -> GenerationResult
 | `DELETE /api/v1/documents/{id}` | 停用文档 | 先撤检索再清理 |
 | `GET /api/v1/documents/{id}/content` | 获取原文/临时 URL | 验证版本和所有者 |
 | `GET/POST /api/v1/courses/{id}/conversations` | 会话管理 | 课程隔离 |
+| `GET/PATCH/DELETE /api/v1/conversations/{id}` | 读取、改名、归档会话 | 校验本人/课程；GET 分页返回消息 |
 | `POST /api/v1/conversations/{id}/messages` | 发起问答 | `Idempotency-Key`，SSE 响应 |
 | `GET /api/v1/messages/{id}` | 获取最终消息与引用 | 断流后状态查询 |
 | `GET/PATCH/DELETE /api/v1/memories/{id}` | 查看、纠正、遗忘 | 本人范围；PATCH 写事件 |
+| `GET /api/v1/quizzes/{id}` | 获取小测题目 | 只返回题目、选项与来源，不返回答案 |
+| `POST /api/v1/quizzes/{id}/attempts` | 提交小测答案 | 作答前不下发答案；提交后返回得分、解释与依据 |
 | `GET /api/v1/courses/{id}/memories` | 记忆列表 | 类型、状态筛选 |
+| `GET/PATCH /api/v1/courses/{id}/memory-settings` | 查看/设置学习记忆 | 分别控制采集与个性化，变更立即生效 |
 | `POST /api/v1/courses/{id}/review-cards` | 从问答或知识点制卡 | 保存来源与幂等键 |
 | `GET /api/v1/courses/{id}/review-queue` | 获取到期复习 | 有界分页 |
 | `POST /api/v1/review-cards/{id}/reviews` | 提交作答和评价 | 事务更新调度与日志 |
