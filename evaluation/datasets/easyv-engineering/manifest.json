@@ -1,0 +1,29 @@
+{
+  "dataset_id": "easyv-engineering",
+  "title": "EasyV 工程架构笔记",
+  "source_version": "v1",
+  "status": "SOURCE_FROZEN_ANNOTATION_PENDING",
+  "course_relationship": "与软件测试、软件项目管理资料隔离；可用于独立工程笔记评测或跨课程隔离用例。",
+  "source_origin": "/mnt/c/Users/lenovo/Desktop/评测集",
+  "management_authorization": "用户于 2026-12-23 明确允许复制本批课件到项目评测集目录并随项目管理。",
+  "copied_at": "2026-12-23",
+  "hash_algorithm": "SHA-256",
+  "documents": [
+    {
+      "path": "source-documents/v1/19.EasyV订单支付链路.md",
+      "media_type": "text/markdown",
+      "size_bytes": 14956,
+      "sha256": "892b3877ab68933ae8969653a066032341cd565fdd1dcf33d1911953c2af9133",
+      "extraction_status": "READ_SURVEY_ONLY"
+    },
+    {
+      "path": "source-documents/v1/25.EasyV多端实时共享智能体架构.md",
+      "media_type": "text/markdown",
+      "size_bytes": 18732,
+      "sha256": "f16f77bf06664f3952333fadd04546050ee54030cb6c84455dd8d6a525f23406",
+      "extraction_status": "READ_SURVEY_ONLY"
+    }
+  ],
+  "annotation_status": "NOT_RUN",
+  "evaluation_status": "NOT_RUN"
+}

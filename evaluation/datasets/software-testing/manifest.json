@@ -1,0 +1,63 @@
+{
+  "dataset_id": "software-testing",
+  "title": "软件测试",
+  "source_version": "v1",
+  "status": "SOURCE_FROZEN_ANNOTATION_PENDING",
+  "course_relationship": "六份 PPTX 属于同一软件测试课程候选。",
+  "source_origin": "/mnt/c/Users/lenovo/Desktop/评测集",
+  "management_authorization": "用户于 2026-12-23 明确允许复制本批课件到项目评测集目录并随项目管理。",
+  "copied_at": "2026-12-23",
+  "hash_algorithm": "SHA-256",
+  "documents": [
+    {
+      "path": "source-documents/v1/01软件测试概述.pptx",
+      "media_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "size_bytes": 4486815,
+      "sha256": "f6e8821d62ab1b6e4c06b024163d2772295b5a0bdb98cf4e3ea157e1ea4176e9",
+      "extraction_status": "ZIP_XML_SURVEY_ONLY",
+      "observed_slide_count": 63
+    },
+    {
+      "path": "source-documents/v1/02实例介绍.pptx",
+      "media_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "size_bytes": 760171,
+      "sha256": "32a873d2e26d36e1dcab8d638a541f40e304c451834327d4609b9b05ea2c04b0",
+      "extraction_status": "ZIP_XML_SURVEY_ONLY",
+      "observed_slide_count": 68
+    },
+    {
+      "path": "source-documents/v1/03边界值测试.pptx",
+      "media_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "size_bytes": 351060,
+      "sha256": "9801cdb9ab834754734410469dbac8577edb68bab51afe6f842897bb905152a2",
+      "extraction_status": "ZIP_XML_SURVEY_ONLY",
+      "observed_slide_count": 49
+    },
+    {
+      "path": "source-documents/v1/05-决策表测试.pptx",
+      "media_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "size_bytes": 554929,
+      "sha256": "0a09ba18ed6552f41ee70bae376101476f9f2be27141fda03d480bd5ef1c6d90",
+      "extraction_status": "ZIP_XML_SURVEY_ONLY",
+      "observed_slide_count": 57
+    },
+    {
+      "path": "source-documents/v1/06逻辑覆盖&路径测试.pptx",
+      "media_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "size_bytes": 667700,
+      "sha256": "5d689cd03e7931c4b2917771bba5cf4c3b5e34598f2ee79b153169578dbcffd5",
+      "extraction_status": "ZIP_XML_SURVEY_ONLY",
+      "observed_slide_count": 74
+    },
+    {
+      "path": "source-documents/v1/07数据流测试.pptx",
+      "media_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "size_bytes": 2345964,
+      "sha256": "8e432271f420531f56b22e1b321584c98d64672f66f599af79be7ce80cb9c4d7",
+      "extraction_status": "ZIP_XML_SURVEY_ONLY",
+      "observed_slide_count": 65
+    }
+  ],
+  "annotation_status": "NOT_RUN",
+  "evaluation_status": "NOT_RUN"
+}

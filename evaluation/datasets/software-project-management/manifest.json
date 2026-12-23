@@ -1,0 +1,23 @@
+{
+  "dataset_id": "software-project-management",
+  "title": "软件项目管理",
+  "source_version": "v1",
+  "status": "SOURCE_FROZEN_ANNOTATION_PENDING",
+  "course_relationship": "用户明确说明该 PDF 属于软件项目管理，不属于软件测试。",
+  "source_origin": "/mnt/c/Users/lenovo/Desktop/评测集",
+  "management_authorization": "用户于 2026-12-23 明确允许复制本批课件到项目评测集目录并随项目管理。",
+  "copied_at": "2026-12-23",
+  "hash_algorithm": "SHA-256",
+  "documents": [
+    {
+      "path": "source-documents/v1/课件(1).pdf",
+      "media_type": "application/pdf",
+      "size_bytes": 6997087,
+      "sha256": "5e6b1aa2de55c080712d4aefaa7b60bc3a8c9ba6564e0fa0c33b4dda2e2b3572",
+      "extraction_status": "NOT_RUN",
+      "observed_page_count": null
+    }
+  ],
+  "annotation_status": "NOT_RUN",
+  "evaluation_status": "NOT_RUN"
+}
