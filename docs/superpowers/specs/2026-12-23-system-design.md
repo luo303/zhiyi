@@ -1,6 +1,6 @@
 # 知忆系统总体设计
 
-- 状态：设计草案，待用户确认；当前只编写规格，不开发功能
+- 状态：首期范围与模型接入方向已确认；总体设计待最终确认，当前只编写规格，不开发功能
 - 日期：2026-12-23
 - 文档范围：总体架构、基础设施、文档入库、检索问答、数据与接口
 - 配套规格：[长期记忆、复习与智能界面](2026-12-23-learning-experience-design.md)、[评测设计](2026-12-23-evaluation-design.md)
@@ -24,9 +24,9 @@
 
 - 学生注册、登录和个人数据隔离；课程由学生创建并仅归本人使用。
 - 多课程管理，每个课程可上传多个文档。
-- PDF、Markdown、TXT、PPTX、DOCX 的异步解析、切分、索引与状态追踪。
+- PDF、Markdown、PPTX、DOCX 的异步解析、切分、索引与状态追踪；使用 Python 生态成熟解析库，不自行实现 Office/PDF 格式解析器。
 - ES 关键词和向量混合召回，融合排序和引用证据选择。
-- 多轮问答、逐段回答、来源定位、证据不足拒答。
+- 多轮问答、逐段回答、来源定位、证据不足拒答；知识库答案必须有引用，可选的通用知识辅助与课程回答明确分区。
 - 跨会话学习记忆、复习卡和调度。
 - 服务端驱动的有限智能界面。
 - 离线评测、失败分析、基线与消融实验。
@@ -34,7 +34,7 @@
 ### 2.2 非目标
 
 - 教师后台、课程共享、组织权限、多人协作、公开社区。
-- 通用联网搜索和课程外自由问答。
+- 通用联网搜索和课程外自由问答；默认只提供课程知识库回答，通用知识辅助需要用户显式选择。
 - 任意工具调用、开放 Agent、自动生成可执行前端代码。
 - 首期不承诺扫描 PDF OCR、手写公式识别、图像内容理解、音频转写。
 - 不用离线分数直接证明学生成绩提升；学习效果需要另行用户实验。
@@ -163,14 +163,14 @@ deploy/
   → 结构化切分、生成 chunk 稳定 ID
   → 可恢复的 Embedding 批处理
   → 构建新 ES 索引并批量写入
-  → ES 刷新后核对 chunk 数与文档版本映射
-  → 原子切课程活动索引别名；旧版本停止参与检索
-  → 文档 ACTIVE（对外显示“就绪”）
+  → ES 刷新后核对 chunk 数与文档版本映射，版本进入 READY
+  → 原子更新课程活动索引别名；旧版本停止参与检索
+  → DB 激活版本，文档 ACTIVE（对外显示“就绪”）
 ```
 
 `Document` 表示学生看到的一个资料条目，`DocumentVersion` 表示每次不可变上传及对应解析结果。一个课程具有活动索引别名，文档更新通过新版本完成，不在原切片上就地修改。
 
-文档显示状态：`UPLOADING → QUEUED → PARSING → CHUNKING → EMBEDDING → INDEXING → READY → ACTIVE`；旧版本进入 `RETIRING → ARCHIVED`，失败进入 `FAILED`。文档条目对外展示当前激活版本的 `ACTIVE` 为“就绪”，没有激活版本时展示最近版本的阶段/失败。任务另有 `PENDING / LEASED / RETRY_WAIT / SUCCEEDED / FAILED / DEAD_LETTER`，避免把文档业务状态与执行租约混为一谈。
+文档显示状态：`UPLOADING → QUEUED → PARSING → CHUNKING → EMBEDDING → INDEXING → READY → ACTIVE`；旧版本进入 `RETIRING → ARCHIVED`，失败进入 `FAILED`。`READY` 表示解析和索引校验完成但尚未激活，`ACTIVE` 表示已加入课程活动检索集合；两者都不代表任务租约状态。文档条目对外展示当前激活版本的 `ACTIVE` 为“就绪”，没有激活版本时展示最近版本的阶段/失败。任务另有 `PENDING / LEASED / RETRY_WAIT / SUCCEEDED / FAILED / DEAD_LETTER`，避免把文档业务状态与执行租约混为一谈。
 
 - 初次实现接受 API 完整上传并计算哈希，文件上限建议 50 MiB、单批最多 20 个；最终常量在文档 Spec 中配置化。分片上传非首期。
 - 数据库事务先提交版本与任务，再对 MinIO 做完整写入的情况可能产生孤儿对象，因此具体实现采用“对象先写入、事务后提交、定期核对孤儿”的顺序，并在状态未提交前不发布检索入口。API 失败返回明确状态，不假装入库成功。
@@ -192,7 +192,7 @@ page_number | slide_number, paragraph_range, table_position,
 source_metadata, parser_name, parser_version
 ```
 
-- PDF 保留页码；PPTX 保留幻灯片编号、标题和正文；DOCX 保留标题层级、段落、表格；MD 保留标题路径、代码块；TXT 使用编码探测结果与段落边界。
+- PDF 使用 `PyMuPDF`（导入名 `fitz`）按页提取文本、坐标和页码，优先保留阅读顺序；PPTX 使用 `python-pptx` 保留幻灯片编号、标题、形状正文和表格；DOCX 使用 `python-docx` 保留标题层级、段落、列表与表格；Markdown 使用 `markdown-it-py` 的 token/AST 保留标题层级、段落、代码块和表格。这些是选型建议，实施时按官方文档和最小真实文件验证后锁定版本，不使用脆弱正则解析 Office XML 或 Markdown 结构。
 - 表格首期转为保留行列关系的文本，并在元数据标识；不把图像中未提取的内容假装成已解析。
 - 首选标题/段落语义边界，超长块按 token 上限继续切分，短块在相同章节下合并。
 - 初始参数建议目标 500 tokens、硬上限 800、重叠 80，代码/表格优先保持完整；这些是待调参默认值，不宣称最优。
@@ -231,7 +231,8 @@ source_metadata, parser_name, parser_version
 ```
 
 - 多轮改写不能扩大课程权限，原问题与改写均记录。
-- 记忆只用于选择表达、提示常见误解、推荐复习；课程事实必须来自当前课程 chunk。模型先验知识不得补齐资料中不存在的答案。
+- 记忆只用于选择表达、提示常见误解、推荐复习；课程事实必须来自当前课程 chunk。默认 `COURSE_ONLY` 模式下模型先验知识不得补齐资料中不存在的答案。
+- 可选 `COURSE_WITH_GENERAL_KNOWLEDGE` 模式由用户在单次问题或课程设置中显式开启，默认关闭。回答使用两个独立部分：`课程资料回答`（所有关键论断有有效引用）与`通用知识补充`（醒目标记“非课程资料，仅供参考”），不得把补充部分写入课程引用或复习卡证据。资料不足时课程部分仍明确拒答，不能用通用补充掩盖。
 - 候选证据需要能够回答问题的关键部分。初版以低分/无候选规则 + 生成器证据判断共同决定拒答，阈值在验证集确定，并单独测“错误拒答”。
 - 冲突资料都展示来源，说明课程资料之间存在差异；不按上传时间无提示覆盖事实。
 - 涉及多个切片的问题必须引用所有必要证据，不能只给一段相关文字充数。
@@ -254,7 +255,7 @@ chunking_profile (keyword), source_metadata (object)
 - `dense_vector.dims`、`similarity` 在 Embedding 配置确认后创建；映射不允许自动猜测。
 - 文本分析器在真实中文语料上验证。优先使用 ES 自带标准分词建立可运行基线，再比较是否确有中文分析器可用；不擅自安装插件。
 - 第一版分别发出 `match` BM25 和 `knn` 检索，在应用层用 RRF `1/(60+rank)` 融合，便于记录每路候选、做消融，并避免定制镜像对复合查询特性的假设。实现时可验证 ES 原生 RRF，但默认保留确定性应用层算法。
-- `embedding_profile = model + normalized_model_version + dimensions + normalization + preprocessing_version`。只有完全匹配当前配置的索引可服务。
+- `embedding_profile = provider + model + normalized_model_version + dimensions + normalization + preprocessing_version`。首期默认 `siliconflow + BAAI/bge-m3 + 1024 + cosine + L2-normalized`，实际模型响应与 1024 维必须校验一致；任何配置变化都需要新索引和重建，不混用向量。
 - 相邻切片扩展按原文顺序最多补前后各 1 个，并受总上下文预算限制；扩展块也参与引用标识，不绕过证据过滤。
 
 ### 7.3 引用契约
@@ -278,7 +279,7 @@ chunking_profile (keyword), source_metadata (object)
 - `quoted_text` 必须能在对应 chunk 原文中做规范化精确匹配；chunk 必须属于本次检索候选且属于当前课程。
 - 服务端校验引用位置、chunk 归属和版本；无法校验的引用不返回为有效引用。首期不做未经证明的语义级“引用必然支持论断”保证，另由引用支持率评测衡量。
 - 引用打开的是同一 `document_version_id` 的原始对象，页码/幻灯片/段落定位与解析元数据一致。
-- 没有有效证据时使用无引用的拒答或澄清回答，不能生成看似真实的假来源。
+- 没有有效证据时使用无引用的拒答或澄清回答，不能生成看似真实的假来源。若开启了通用知识辅助，补充部分必须与课程拒答分区展示，且不带伪造课程引用。
 
 ### 7.4 流式问答与失败
 
@@ -303,7 +304,7 @@ SSE 事件包括 `message_started`、`retrieval_completed`、`answer_delta`、`c
 | `auth_sessions` | `id, user_id, token_hash, csrf_token_hash, expires_at, revoked_at`；数据库只保存令牌哈希，Cookie 保存随机原始令牌 |
 | `courses` | `id, owner_id, title, description, active_index_alias, embedding_profile, memory_capture_enabled, personalization_enabled, created_at, archived_at` |
 | `documents` | `id, course_id, title, current_version_id, status, created_at, deleted_at` |
-| `document_versions` | `id, document_id, version_no, object_key, sha256, size_bytes, media_type, parser_profile, chunking_profile, index_name, status, failure_code`；状态含 `UPLOADING/PROCESSING/READY/ACTIVE/RETIRING/ARCHIVED/FAILED`，文档列表只展示当前激活版本 |
+| `document_versions` | `id, document_id, version_no, object_key, sha256, size_bytes, media_type, parser_profile, chunking_profile, index_name, status, failure_code`；状态含 `UPLOADING/QUEUED/PARSING/CHUNKING/EMBEDDING/INDEXING/READY/ACTIVE/RETIRING/ARCHIVED/FAILED`，文档列表只展示当前激活版本 |
 | `ingestion_tasks` | 见 6.3；任务类型、租约、尝试次数与错误完整可查 |
 | `job_tasks` | 通用持久任务表，复用相同租约协议，处理记忆提炼、对象/索引清理、一致性修复和超时消息恢复；以 `task_type + aggregate_id + idempotency_key` 防止副作用重复 |
 | `chunks` | 保存每版本 chunk 清单、稳定 ID、哈希、定位、Embedding 状态和必要原文锚点。PG 保存 chunk 原文与定位用于引用校验/重建；完整解析产物存 MinIO，ES 保存检索副本，避免每次引用都读解析结果或依赖易失索引 |
@@ -317,7 +318,9 @@ SSE 事件包括 `message_started`、`retrieval_completed`、`answer_delta`、`c
 | `review_cards` | 题目、答案、来源 chunk、生成配置、状态和版本 |
 | `review_schedules` | 当前 FSRS 状态、到期时间、最近评价 |
 | `review_logs` | 每次作答不可变日志、评分、耗时、调度前后状态 |
-| `model_profiles` | 部署级模型用途、供应商标识、模型名、版本、参数和启用状态；不属于学生可编辑资源，密钥仅存环境变量 |
+| `model_profiles` | `id, owner_id nullable, purpose, display_name, protocol, base_url, model_name, parameters, status, last_verified_at, capabilities`；部署级 Embedding 无 owner，用户生成模型必须有 owner |
+| `model_credentials` | `id, profile_id, encrypted_dek, encrypted_secret, nonce, key_version, created_at, rotated_at`；密钥材料密文与配置分开，查询日志不含密文 |
+| `quizzes / quiz_attempts` | 服务端保存题目、答案与提交；下发给前端的小测不含答案，字段见配套规格 |
 | `evaluation_runs` | 数据集版本、Git 提交、应用/模型配置指纹、指标摘要、报告位置、时间 |
 
 - 所有课程子资源都必须能通过父级关系证明属于 `owner_id`；访问采用后端查询约束而非信任请求体。
@@ -325,24 +328,80 @@ SSE 事件包括 `message_started`、`retrieval_completed`、`answer_delta`、`c
 - 用户删除记忆使用状态失效 + 保留最小必要审计，隐私删除模式在实现时明确；用户“遗忘”指令必须立即从后续模型上下文排除。
 - 记忆和复习不是课程事实表，不允许作为课程回答引用。
 
-## 9. 外部模型接口
+## 9. 外部模型与 BYOK
 
-本机未发现生成模型或 Embedding 推理镜像，因此模型经用户配置的外部 API 接入。不在设计中写死供应商、模型名、价格、向量维度或上下文大小；未配置模型时不宣称端到端功能可用。
+### 9.1 两类模型的配置边界
+
+| 项目 | Embedding | 生成模型 |
+| --- | --- | --- |
+| 用途 | 文档切片与查询向量化 | 问答、改写、候选记忆、复习卡、UI 块 |
+| 默认提供方 | SiliconFlow | 用户自带 API（BYOK） |
+| 模型 | `BAAI/bge-m3` | 用户在配置页填写 |
+| 维度 | 1024，映射与响应双重校验 | 不适用 |
+| 配置所有者 | 部署管理员 | 每个用户独立 |
+| 密钥来源 | 后端 `.env` / 部署环境变量 | 配置页一次性提交，后端加密保存 |
+| 密钥是否回显 | 否 | 否，仅显示掩码/已配置状态 |
+
+默认变量契约如下，`.env.example` 只放占位符，不放真实密钥：
+
+```dotenv
+EMBEDDING_PROVIDER=siliconflow
+EMBEDDING_BASE_URL=https://api.siliconflow.cn/v1
+EMBEDDING_MODEL=BAAI/bge-m3
+EMBEDDING_DIMENSIONS=1024
+SILICONFLOW_API_KEY=replace-with-your-key
+MODEL_CREDENTIAL_MASTER_KEY=replace-with-a-separate-random-secret
+ALLOW_PRIVATE_MODEL_ENDPOINTS=false
+```
+
+- `MODEL_CREDENTIAL_MASTER_KEY` 与 Embedding 密钥不同，用于用户生成模型凭据的信封加密。首期用标准 AEAD（如 Fernet/AES-GCM 的成熟库实现），每用户每条配置独立随机 nonce 和 DEK；主密钥只从部署环境读取，丢失后已有用户密钥无法恢复，需要用户重新填写。
+- 主密钥、用户 API Key、请求 Authorization、完整 URL query 均不进入日志、异常、评测 trace、前端 localStorage 或 Git。后端日志和错误映射需要统一脱敏。
+- Embedding 在首次使用/启动检查时验证提供方、模型、1024 维、向量数值有效性和索引映射。配置变更必须创建新 `embedding_profile` 并重建索引。
+- SiliconFlow 具体请求路径、批大小、输入上限、计费与限流以实施时的官方 API 文档和账号信息为准。你指定的模型页面因当前网络限制未能读取，因此这里不虚构上下文长度或价格；1024 维是已确认设计约束，实施仍需用真实响应校验。
+- Embedding 只发送需要向量化的课程文本到配置的 SiliconFlow 接口，不发送生成模型用户密钥。
+
+### 9.2 BYOK 配置页
+
+```text
+模型设置
+  用途：课程问答 / 复习与记忆（默认可复用同一配置）
+  接口类型：[兼容 OpenAI Chat Completions] [供应商专用适配器（后续）]
+  Base URL：[https://provider.example/v1]
+  API Key：[密码输入框，只写不回显]
+  模型名称：[用户填写]
+  额外参数：首期仅固定支持的 temperature/max_tokens 等有限项
+  [测试连接] [保存配置] [替换密钥] [删除配置]
+
+  状态：未配置 / 验证中 / 可用 / 验证失败
+  提示：课件片段与学习上下文将发送到该接口，费用由你的账号承担。
+```
+
+- 首期优先支持用户提供的 **OpenAI-compatible Chat Completions** 接口；只有 `https` URL，模型名由用户填写，不内置虚构供应商清单。供应商专用 SDK 适配器只有用户明确要求后才增加。
+- “测试连接”只在用户点击时发送最小测试请求，不读取课程原文，不自动遍历模型列表，不执行付费全量评测。测试通过不代表后续所有上下文、流式输出和 Schema 能力都已验证，设置页展示已验证能力。
+- 浏览器只提交一次密钥到本系统后端；后续模型调用由 API/Worker 代理。原密钥永不通过 GET、页面掩码以外的字段或错误消息返回。替换/删除配置要求已登录、CSRF 校验和再次确认。
+- 每用户可保存多个有名称的配置，一个默认启用于问答，可选覆盖复习/记忆；课程只保存 `generation_profile_id`，不保存密钥。删除/失效配置后新请求及时提示，不用他人配置兜底。
+- 调用前服务端验证配置属于当前用户；模型配置、实际返回模型、usage、stop_reason、延迟进入追踪，密钥永远不是追踪字段。
+- 对任意 BYOK base URL 的 SSRF 防护：禁止 URL userinfo、非 http(s) scheme、非标准 weird 地址和重定向到未验证目标；解析全部 DNS 结果并阻止 loopback、私网、链路本地、组播、保留地址和云元数据地址，连接时验证实际目标，而非只做字符串检查。
+- **本地私有部署**可以通过显式部署开关 `ALLOW_PRIVATE_MODEL_ENDPOINTS=true` 允许用户自己的内网模型，但仅在绑定 localhost/受信网络、无多租户公网暴露时使用；公网部署默认禁止，不能用前端提示代替网络层防护。Docker 部署访问宿主机模型地址需要专门配置，不默认开放。
+- BYOK 连接有短超时、并发/速率限制、响应体上限和重试上限；失败不将密钥或完整上游响应透传给浏览器。
+- 生成模型没有配置时，文档解析和 BM25 检索仍可使用；向量化依赖部署级 Embedding 配置，完整问答/复习生成需要用户自己的有效模型配置。
+
+### 9.3 业务适配器
 
 ```text
 EmbeddingProvider.embed(texts: list[str]) -> EmbeddingBatch
   返回 vectors, model, model_version, dimensions, usage, request_id
 
-GenerationProvider.generate(request: GenerationRequest) -> GenerationResult
+GenerationProvider.generate(request: GenerationRequest, credential: DecryptedCredential)
+  -> GenerationResult
   支持文本/结构化 Schema、流式文本、usage、stop_reason、actual_model
 ```
 
-- 供应商适配器只负责协议转换，业务服务使用上述接口；具体 SDK 必须按选定供应商官方文档确认。
-- 文档内容和学习数据可能发送到用户配置的第三方服务，实施时需在设置和 README 明示，不在无配置时暗中调用。
-- API 密钥只由环境变量/本地未跟踪配置注入，日志脱敏；不提交 `.env`、密钥、课程私有文件或完整个人对话。
-- 生成与 Embedding 分开配置；模型 ID、实际返回 ID、版本、参数和重试次数进入追踪与评测配置。
-- 若供应商发生未声明的模型替换，评测必须报错而非继续比较。
-- 本地模型接入可作为未来适配器，不纳入当前基础设施承诺。
+- 供应商适配器只负责协议转换，业务服务使用上述接口；具体 HTTP 字段、流式帧和结构化输出能力按用户所选兼容接口的文档验证，不假设每个兼容服务都支持严格 JSON Schema。
+- 不支持结构化输出的接口使用“受约束提示 + 服务端 JSON 解析 + Schema 校验 + 一次有界重试”，失败降级为普通文本，不假装接口保证 Schema。
+- 文档内容和学习上下文可能发送到用户配置的第三方生成接口；配置页明示数据接收方、模型名和费用归属。无密钥时不暗中调用任何服务。
+- API/Worker 仅在发起调用的短生命周期内解密用户凭据，避免在任务 payload、数据库消息、持久队列中保存明文。
+- 本地模型可作为 BYOK 的一种端点，不新增本地推理镜像；其网络安全边界按上述部署开关处理。
 
 ## 10. API 契约（v1 草案）
 
@@ -351,6 +410,10 @@ GenerationProvider.generate(request: GenerationRequest) -> GenerationResult
 | `POST /api/v1/auth/register` | 注册 | 邮箱规范化、密码哈希、限流 |
 | `POST /api/v1/auth/login` | 登录 | 首期 HttpOnly 会话 Cookie，CSRF 策略 |
 | `POST /api/v1/auth/logout` | 退出 | 撤销会话 |
+| `GET/POST /api/v1/model-profiles` | 列出/创建个人生成模型配置 | 列表只有掩码和状态，不返回密钥 |
+| `GET/PATCH/DELETE /api/v1/model-profiles/{id}` | 查看/替换/删除个人配置 | 本人范围；变更审计；不影响历史调用记录 |
+| `POST /api/v1/model-profiles/test` | 测试未保存的 BYOK 连接 | 本人主动触发；最小请求；SSRF 防护 |
+| `POST /api/v1/model-profiles/{id}/test` | 测试已保存配置 | 服务端解密；不返回上游敏感响应 |
 | `GET/POST /api/v1/courses` | 课程列表/创建 | 只列本人课程 |
 | `GET/PATCH/DELETE /api/v1/courses/{id}` | 课程管理 | 删除为显式归档流程 |
 | `GET/POST /api/v1/courses/{id}/documents` | 文档列表/上传 | multipart，类型/大小/所有权校验 |
@@ -388,25 +451,30 @@ GenerationProvider.generate(request: GenerationRequest) -> GenerationResult
 
 ## 12. 实施前待确认与实施者决定
 
-### 12.1 待用户确认
+### 12.1 已确认与仍待提供
 
-1. 第一门用于验收的真实课程，及授权使用的课件、习题和典型问题。
-2. 生成模型和 Embedding 的供应商、访问方式与数据使用约束。
-3. 是否接受当前首期范围：个人单用户空间、无教师端、无 OCR、外部模型 API。
+已确认：个人多课程、无教师端、无 OCR；仅 DOCX/PPTX/PDF/Markdown；Python 成熟解析库；知识库答案必须有引用，通用知识只作为明确分区的可选辅助；长期记忆/复习/简单智能界面/完整评测均属首期。
 
-这些事项不阻塞其他技术方案编写，但在对应实现/真实评测前必须确认。
+已确认模型方向：部署级 SiliconFlow `BAAI/bge-m3` Embedding，1024 维，环境变量配置；生成模型由用户 BYOK 并通过前端配置页管理。
+
+已提供真实资料：用户明确允许本批课件随项目管理，原文件已复制到 `evaluation/datasets/software-testing/source-documents/v1/`、`evaluation/datasets/software-project-management/source-documents/v1/` 与 `evaluation/datasets/easyv-engineering/source-documents/v1/`，源文件与副本 SHA-256 一致。软件测试 PPTX 用于第一门课程评测集设计；PDF 按用户说明独立归属“软件项目管理”；EasyV 笔记作为另一资料集，三者不混用证据。原始资料冻结版本不等于评测集已审核发布。
+
+仍待提供/确认：学生实际提出的典型问题与已有错题；真实课件的使用范围、可公开程度；用户实际使用的 BYOK 接口类型/可用模型在接入时验证；评测题、金标准与评分 Rubric 由实现者设计后交用户审核。
+
+这些事项不阻塞基础设施、解析、检索和 BYOK 设置模块开发，但真实模型联调与最终评测前必须具备。
 
 ### 12.2 本设计的默认决定
 
 - 个人私有课程、模块化单体、PG 任务队列、ES 应用层 RRF。
 - React + TypeScript、FastAPI + SQLAlchemy + Alembic。
 - 50 MiB 文件上限、500/800/80 初始切分参数、候选 40、最终上下文 8，均通过实验调整。
+- 默认回答模式 `COURSE_ONLY`，用户显式开启后才增加无课程引用的通用知识补充。
 - 固定组件式智能界面，不生成执行代码。
 - 所有质量阈值先测基线，再经用户审核评测输入和评分标准后锁定；安全隔离必须零违规。
 
 ### 12.3 留给实现计划的具体选择
 
-依赖精确小版本、具体解析库、模型供应商 SDK、CSS 方案、部署工具脚本、ES 实际启动参数和中文分析器最终选型。实现时必须根据本机镜像探测、官方文档和最小验证确定，不在空仓库阶段虚构已验证结论。
+依赖精确小版本、解析库的真实样例验证、BYOK 兼容接口细节、CSS 方案、部署工具脚本、ES 实际启动参数和中文分析器最终选型。实现时必须根据本机镜像探测、官方文档和最小验证确定，不在空仓库阶段虚构已验证结论。
 
 ## 13. 验收总览
 
