@@ -18,6 +18,10 @@ def serialized_contract() -> str:
         _env_file=None,
         app_env="test",
         cursor_hmac_secret="contract-generation-only-not-a-deployment-secret",
+        postgres_password="contract-generation-only-not-a-password",
+        elasticsearch_password="contract-generation-only-not-a-password",
+        minio_access_key="contract-generation-only-access-key",
+        minio_secret_key="contract-generation-only-not-a-password",
     )
     return json.dumps(create_app(settings).openapi(), ensure_ascii=False, indent=2) + "\n"
 

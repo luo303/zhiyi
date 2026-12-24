@@ -1,0 +1,80 @@
+name: zhiyi-dev
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    pull_policy: never
+    container_name: zhiyi-postgres
+    restart: "no"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-zhiyi}
+      POSTGRES_USER: ${POSTGRES_USER:-zhiyi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the local env file}
+      TZ: UTC
+      PGTZ: UTC
+    ports:
+      - "127.0.0.1:${ZHIYI_PG_PORT:-15432}:5432"
+    volumes:
+      - pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  elasticsearch:
+    image: mindos-elasticsearch:8.15.3
+    pull_policy: never
+    container_name: zhiyi-elasticsearch
+    restart: "no"
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.enrollment.enabled: "false"
+      ELASTIC_PASSWORD: ${ELASTICSEARCH_PASSWORD:?Set ELASTICSEARCH_PASSWORD in the local env file}
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+      bootstrap.memory_lock: "false"
+    ports:
+      - "127.0.0.1:${ZHIYI_ES_PORT:-19200}:9200"
+    volumes:
+      - es:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -u elastic:$${ELASTIC_PASSWORD} http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=2s >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    pull_policy: never
+    container_name: zhiyi-minio
+    restart: "no"
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY in the local env file}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY in the local env file}
+    ports:
+      - "127.0.0.1:${ZHIYI_MINIO_API_PORT:-19000}:9000"
+      - "127.0.0.1:${ZHIYI_MINIO_CONSOLE_PORT:-19001}:9001"
+    volumes:
+      - minio:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+volumes:
+  pg:
+    name: zhiyi-dev-pg
+  es:
+    name: zhiyi-dev-es
+  minio:
+    name: zhiyi-dev-minio
+
+networks:
+  default:
+    name: zhiyi-dev-net

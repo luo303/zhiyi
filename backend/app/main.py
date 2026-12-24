@@ -1,4 +1,5 @@
 import logging
+from functools import partial
 
 from fastapi import FastAPI, Request
 from pydantic import Field
@@ -6,6 +7,7 @@ from pydantic import Field
 from app.api.v1.router import configure_health, router
 from app.core.config import Settings, get_settings
 from app.core.errors import ApiError, register_error_handlers
+from app.core.health import probe_dependencies
 from app.core.logging import SecretRedactionFilter, configure_logging
 from app.core.time import new_request_id
 from app.schemas.api_models import ErrorResponse
@@ -29,7 +31,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.logger_safe_event = lambda event, **fields: logger.info(
         "%s", event, extra={"context": fields}
     )
-    configure_health(app)
+    configure_health(app, partial(probe_dependencies, settings))
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):

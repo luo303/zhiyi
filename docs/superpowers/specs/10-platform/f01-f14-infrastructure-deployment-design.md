@@ -1,6 +1,6 @@
 # F01/F14 基础设施、运行与部署技术方案
 
-- 状态：已批准待开发（2026-12-23）；尚未创建或启动知忆基础设施
+- 状态：T01 已实测（2026-12-24）；开发基础设施与初始迁移完成，完整部署尚未开始
 - 日期：2026-12-23
 - 前置：[F00 共享契约](f00-shared-contracts-design.md)
 - 责任：平台/部署负责人
@@ -23,7 +23,7 @@
 | ES 主机端口 | `19200` | 默认不公网暴露 |
 | MinIO API/Console | `19000/19001` | 默认不公网暴露 |
 | Bucket | `zhiyi-dev-documents` | `zhiyi-documents` |
-| 数据库/账号 | `zhiyi` / 独立非超级用户 | 独立账号与秘密注入 |
+| 数据库/账号 | `zhiyi` / 当前为镜像 bootstrap 超级用户；应用最小权限角色留待部署硬化 | 独立账号与秘密注入 |
 
 端口通过 `ZHIYI_*_PORT` 注入。连接 URL 不由开发者手写拼接，统一由设置对象读取。`.env` 保存本地秘密且不提交；`.env.example` 只包含已实现的配置项。
 
@@ -114,3 +114,23 @@ python -m venv .venv
 5. 测试清理不影响任何非知忆资源。
 6. 完整部署执行迁移后，API/Worker/Web 通过健康检查，上传与 SSE 经 Web 代理可用。
 7. 失败依赖、错误凭据、端口冲突有明确错误，不无限重启或打印秘密。
+
+## 10. T01 实测记录（2026-12-24）
+
+- Compose `name=zhiyi-dev`；三服务均 `pull_policy: never`、`restart: "no"`、独立容器/卷/网络；端口绑定 `127.0.0.1`。
+- 重复 `up -d postgres elasticsearch minio` 已验证幂等，第二次仅显示 Running，无 Recreate。
+- 镜像 ID（本机 inspect，非 registry digest）：
+  - `mindos-elasticsearch:8.15.3` → `sha256:5a12cc41a06f8772941b6a71aba9bfb9a9abacbe71caf0c37a85112ac13cf752`
+  - `pgvector/pgvector:pg16` → `sha256:0dd3149a06e4579a0d70d8fef9945636cd514005e7237deb27f9b67886f8dc4f`
+  - `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` → `sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372`
+- 真实探测全部通过：
+  - PG：16.15、UTF8、UTC、`SKIP LOCKED`、pgvector `vector_dims`、事务回滚。
+  - ES：8.15.3、认证、1024 维 `dense_vector`、bulk、alias、kNN。
+  - MinIO：Bucket 创建、上传/下载 SHA-256 一致、预签名 GET。
+- 迁移：0001 空库 upgrade、重复 upgrade、downgrade 到 base、约束（邮箱唯一、外键、answer_mode 枚举）、非空无版本库拒绝。
+- 健康：`/health/live` 200 不访问依赖；`/health/ready` 200 返回 PG/ES/MinIO 分项 `ok`，失败映射为安全 503。
+- 测试：T00+T01 完整套件 49 passed（含真实集成），OpenAPI drift 通过。
+- 限制：本机 WSL `docker` 是失效 Docker Desktop 链接，已用 `docker.exe` 验证；通用命令仍以 `docker compose` 书写。
+- 未运行：Kibana、中文分析器、完整部署（API/Worker/Web 容器化）、上传/SSE 代理、最小权限应用角色、真实模型调用、课程业务功能。
+- 开发 PG 使用镜像 bootstrap 超级用户 `zhiyi`；`POSTGRES_ADMIN_*` 不作为 Compose 环境项（该镜像不支持独立 admin 初始化），仅作为 Settings 中的连接参数供测试工具使用。
+- 测试清理白名单：`zhiyi_test_{32位小写hex}` 数据库、`zhiyi-test-{32位小写hex}` bucket/索引前缀、`zhiyi-test` project；不匹配时在任何删除前拒绝。

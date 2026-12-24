@@ -1,9 +1,10 @@
 from fastapi import APIRouter, FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from starlette.responses import Response
 
 from app.core.errors import error_response
 from app.core.health import DependencyProbe, unavailable_dependencies
-from app.schemas.api_models import ErrorResponse, LiveResponse
+from app.schemas.api_models import ErrorResponse, LiveResponse, ReadinessResponse
 
 
 ERROR_RESPONSES = {
@@ -26,17 +27,17 @@ def live() -> LiveResponse:
 
 @router.get(
     "/health/ready",
-    response_model=LiveResponse,
+    response_model=ReadinessResponse,
     responses=ERROR_RESPONSES,
     tags=["health"],
 )
-def ready(request: Request) -> Response:
-    report = request.app.state.readiness_probe()
+async def ready(request: Request) -> Response:
+    report = await run_in_threadpool(request.app.state.readiness_probe)
     if not report.ready:
         return error_response(
             request, 503, "DEPENDENCY_UNAVAILABLE", "依赖服务暂不可用，请稍后重试。"
         )
-    return LiveResponse(status="ok")
+    return ReadinessResponse(status="ready", dependencies=report.dependencies)
 
 
 def configure_health(

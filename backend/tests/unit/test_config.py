@@ -25,6 +25,10 @@ def test_missing_model_master_key_is_safe_configuration_error(
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.delenv("MODEL_CREDENTIAL_MASTER_KEY", raising=False)
     monkeypatch.setenv("CURSOR_HMAC_SECRET", "test-only-cursor-secret-with-32-bytes")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "test-only-not-a-real-password")
+    monkeypatch.setenv("ELASTICSEARCH_PASSWORD", "test-only-not-a-real-password")
+    monkeypatch.setenv("MINIO_ACCESS_KEY", "test-only-access-key")
+    monkeypatch.setenv("MINIO_SECRET_KEY", "test-only-not-a-real-password")
 
     with pytest.raises(ConfigurationError) as error:
         Settings()

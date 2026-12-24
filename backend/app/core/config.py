@@ -41,6 +41,57 @@ class Settings(BaseSettings):
         default=19001, ge=1, le=65535, alias="ZHIYI_MINIO_CONSOLE_PORT"
     )
 
+    compose_project: str = "zhiyi-dev"
+    postgres_host: str = "127.0.0.1"
+    postgres_db: str = "zhiyi"
+    postgres_user: str = "zhiyi"
+    postgres_password: SecretStr
+    postgres_admin_user: str = "zhiyi"
+    postgres_admin_password: SecretStr | None = None
+    elasticsearch_host: str = "127.0.0.1"
+    elasticsearch_user: str = "elastic"
+    elasticsearch_password: SecretStr
+    elasticsearch_index_prefix: str = "zhiyi"
+    minio_host: str = "127.0.0.1"
+    minio_access_key: SecretStr
+    minio_secret_key: SecretStr
+    minio_bucket: str = "zhiyi-dev-documents"
+
+    @property
+    def sync_database_url(self) -> str:
+        from sqlalchemy import URL
+
+        return URL.create(
+            "postgresql+psycopg",
+            username=self.postgres_user,
+            password=self.postgres_password.get_secret_value(),
+            host=self.postgres_host,
+            port=self.zhi_yi_pg_port,
+            database=self.postgres_db,
+        ).render_as_string(hide_password=False)
+
+    @property
+    def admin_database_url(self) -> str:
+        from sqlalchemy import URL
+
+        password = self.postgres_admin_password or self.postgres_password
+        return URL.create(
+            "postgresql+psycopg",
+            username=self.postgres_admin_user,
+            password=password.get_secret_value(),
+            host=self.postgres_host,
+            port=self.zhi_yi_pg_port,
+            database="postgres",
+        ).render_as_string(hide_password=False)
+
+    @property
+    def elasticsearch_url(self) -> str:
+        return f"http://{self.elasticsearch_host}:{self.zhi_yi_es_port}"
+
+    @property
+    def minio_endpoint(self) -> str:
+        return f"{self.minio_host}:{self.zhi_yi_minio_api_port}"
+
     cursor_hmac_secret: SecretStr = Field(min_length=32)
     model_credential_master_key: SecretStr | None = Field(default=None, min_length=32)
     siliconflow_api_key: SecretStr | None = None

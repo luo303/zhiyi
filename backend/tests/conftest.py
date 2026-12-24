@@ -12,6 +12,10 @@ def settings_env(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
         "CURSOR_HMAC_SECRET": "test-only-cursor-secret-with-32-bytes",
         "MODEL_CREDENTIAL_MASTER_KEY": "test-only-model-master-key-32-bytes",
         "SILICONFLOW_API_KEY": "test-only-embedding-key",
+        "POSTGRES_PASSWORD": "test-only-not-a-real-password",
+        "ELASTICSEARCH_PASSWORD": "test-only-not-a-real-password",
+        "MINIO_ACCESS_KEY": "test-only-access-key",
+        "MINIO_SECRET_KEY": "test-only-not-a-real-password",
     }
     for key, value in values.items():
         monkeypatch.setenv(key, value)

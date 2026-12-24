@@ -4,7 +4,7 @@
 
 知忆以高校学生自己上传的课程资料为事实边界，将分散的课件、大纲、实验指导、习题和笔记统一解析与索引，提供带可验证引用的课程问答，并把学习偏好、疑问和复习反馈沉淀为可查看、可纠正、可遗忘的长期记忆。
 
-> **当前状态：T00 应用骨架与共享契约。** 已提供可本机运行的 FastAPI 骨架、配置加载、统一错误、HMAC 游标、日志脱敏和冻结 OpenAPI；基础设施、真实依赖健康探测、数据库迁移、认证及全部课程业务尚未实现。下文的架构与业务流程仍是设计目标。
+> **当前状态：T00/T01 已完成并实测。** 已提供可本机运行的 FastAPI 骨架、共享 API 契约、独立 PG/ES/MinIO Compose、真实依赖健康探测和 Alembic 初始迁移；认证、课程 CRUD、上传、检索、问答、记忆和复习仍未实现。下文的业务流程仍是设计目标。
 
 ## 设计目标
 
@@ -32,7 +32,7 @@
 
 - [技术方案审核包](docs/superpowers/specs/REVIEW.md)（架构负责人审核入口）
 - [技术规格总索引](docs/superpowers/specs/README.md)（按架构、平台、核心功能、学习体验、评测分类）
-- [团队实施计划入口](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)（已批准；当前执行 T00，后续任务按计划交付）
+- [团队实施计划入口](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)（已批准；T00/T01 已交付，后续任务按计划执行）
 - [系统总体设计](docs/superpowers/specs/00-overview/system-design.md)
 - [团队交付与功能拆分](docs/superpowers/specs/00-overview/team-delivery-design.md)
 - [F00 共享工程与 API 契约](docs/superpowers/specs/10-platform/f00-shared-contracts-design.md)
@@ -66,19 +66,32 @@ pgsty/minio:RELEASE.2026-08-04T00-00-00Z
 docker.elastic.co/kibana/kibana:8.15.3   # 可选检索调试
 ```
 
-计划使用 `zhiyi-*` 独立容器、网络、数据卷和端口（默认 19200、15432、19000、19001），避免影响已有 `mindos-*` 服务。具体 Compose 文件尚未创建，定制 ES 的认证、中文分析与向量 API 仍需在基础设施任务中实测。
+已实测使用 `zhiyi-*` 独立容器、网络、数据卷和端口（默认 19200、15432、19000、19001），不影响已有 `mindos-*` 服务。ES 已实测认证、1024 维向量、bulk、alias 和 kNN；中文分析能力仍未运行。
 
 ## 启动与开发
 
-当前已实现本机 API 骨架，不需要 Docker 或真实模型即可运行测试。以下命令在本仓库已用 Python 3.12.3、`uv 0.14.0` 实际验证：
+当前已实现本机 API 骨架与独立基础设施。以下命令在本仓库已用 Python 3.12.3、`uv 0.14.0` 实际验证：
 
 ```bash
+# 通用命令使用 docker；本机 WSL 的 docker 链接若失效，可用已验证的
+# /mnt/c/Program\ Files/Docker/Docker/resources/bin/docker.exe 替代 docker。
 # 若本机没有 uv，先参考 https://docs.astral.sh/uv/ 安装用户级工具。
 uv venv --python /usr/bin/python3 .venv --seed
 uv pip sync --python .venv/bin/python requirements/base.txt
 cp .env.example .env
-# 在本地 .env 填入两个彼此不同、至少 32 字符的随机密钥；不要提交 .env。
+# 在本地 .env 填入独立密钥与基础设施凭据；不要提交 .env。
+
+# 开发模式仅启动知忆基础设施（镜像已在本机，pull_policy=never）。
+docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env up -d postgres elasticsearch minio
+# 本机 FastAPI 热更新。
 .venv/bin/python -m uvicorn app.main:app --app-dir backend --reload
+
+# 数据库迁移（当前 0001 初始表 users/auth_sessions/courses）。
+.venv/bin/python -m alembic -c migrations/alembic.ini upgrade head
+
+# 能力探测：不输出连接串或密钥。
+.venv/bin/python deploy/scripts/inspect_images.py
+.venv/bin/python deploy/scripts/probe_infrastructure.py
 
 # 完整当前测试、冻结 OpenAPI drift 检查。
 .venv/bin/python -m pytest -q
@@ -92,7 +105,7 @@ uv pip compile --python .venv/bin/python --generate-hashes \
   requirements/base.in -o requirements/base.txt
 ```
 
-当前仅 `/health/live` 不访问依赖且返回存活；`/health/ready` 在 T01 接入真实探测前按预期返回 503。`/_test/*` 仅存在于 `APP_ENV=test`，不属于公开 API。前端、Worker、数据库、Compose 和部署命令仍为 `NOT_RUN`。
+当前 `/health/live` 不访问依赖；`/health/ready` 并行探测 PG/ES/MinIO，成功返回分项状态，任一失败返回安全 503。`/_test/*` 仅存在于 `APP_ENV=test`，不属于公开 API。测试默认跳过真实基础设施；仅在 Compose 已启动且本地 `.env` 完整时，设置 `ZHIYI_INTEGRATION=1` 运行集成测试。前端、Worker、完整部署、索引恢复与离线评测仍为 `NOT_RUN`。
 
 后续明确区分两种运行方式：
 
@@ -139,7 +152,7 @@ git switch -c feature/<short-name>
 git push -u origin feature/<short-name>
 ```
 
-随后由开发者本人在 GitHub 创建 PR，经远程分支保护和检查后合并到 `main`。当前已配置 `origin` 和远程 `main`；本次设计分支需审核通过后再推送，功能开发尚未开始。
+随后由开发者本人在 GitHub 创建 PR，经远程分支保护和检查后合并到 `main`。当前已配置 `origin` 和远程 `main`；T00/T01 均在独立功能分支开发，由开发者创建 PR。
 
 本仓库提供 `.githooks/pre-push`，阻止推送本地 `main`。克隆后执行以下命令启用：
 
@@ -165,4 +178,4 @@ git config core.hooksPath .githooks
 - 生成模型采用用户 BYOK，前端配置页填写兼容接口、模型名和密钥；后端加密保存且不回显，浏览器不直接调用模型。
 - 当前首期范围为个人私有课程、无教师端、无 OCR，支持 DOCX/PPTX/PDF/Markdown。
 - 通用知识辅助默认关闭，开启后与课程引用回答明确分区；课程事实、复习卡仍只能来自课程资料。
-- F00–F14 功能技术与文件级实施计划已于 2026-12-23 审核通过；T00 按 `feature/f00-app-skeleton` 独立开发。当前不提供课程上传、检索、问答、记忆或复习功能。
+- F00–F14 功能技术与文件级实施计划已于 2026-12-23 审核通过；T00/T01 已按独立分支交付。当前不提供课程上传、检索、问答、记忆或复习功能。

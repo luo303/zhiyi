@@ -2,7 +2,7 @@
 
 ## 1. 当前阶段
 
-本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实施计划已于 2026-12-23 审核通过。T00 应用骨架与共享契约正在 `feature/f00-app-skeleton` 实施；基础设施、数据库迁移和课程业务功能仍未实现。
+本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实施计划已于 2026-12-23 审核通过。T00/T01 已在独立分支完成实测；认证、课程 CRUD、Worker 和其余业务功能仍未实现。
 
 实现任何功能前：
 
@@ -97,19 +97,29 @@
 uv venv --python /usr/bin/python3 .venv --seed
 uv pip sync --python .venv/bin/python requirements/base.txt
 
-# 当前全部单元/契约测试；T00 为 29 个测试。
+# 当前全部单元/契约/集成测试；T00+T01 为 49 个测试（集成测试需真实基础设施）。
 .venv/bin/python -m pytest -q
 
 # 生成（仅契约变更时）与检查冻结 OpenAPI。
 .venv/bin/python scripts/check_contracts.py --write
 .venv/bin/python scripts/check_contracts.py
 
-# 本机热重载；需先在 .env 配置两个至少 32 字符的独立秘密。
+# 开发模式仅启动知忆基础设施；本机 API 热重载。
+docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env up -d postgres elasticsearch minio
 .venv/bin/python -m uvicorn app.main:app --app-dir backend --reload
+
+# Alembic 初始迁移与真实能力探测。
+.venv/bin/python -m alembic -c migrations/alembic.ini upgrade head
+.venv/bin/python deploy/scripts/inspect_images.py
+.venv/bin/python deploy/scripts/probe_infrastructure.py
+
+# 锁定变更后的依赖，锁文件包含包哈希。
+uv pip compile --python .venv/bin/python --generate-hashes \
+  requirements/base.in -o requirements/base.txt
 
 # 锁定变更后的依赖，锁文件包含包哈希。
 uv pip compile --python .venv/bin/python --generate-hashes \
   requirements/base.in -o requirements/base.txt
 ```
 
-基础设施 Compose、数据库迁移、真实 readiness、Worker、前端、完整部署、索引恢复与离线评测仍为 `NOT_RUN`，不能作为已可用功能或已验证命令引用。
+Worker、前端、完整部署、索引恢复与离线评测仍为 `NOT_RUN`，不能作为已可用功能或已验证命令引用。

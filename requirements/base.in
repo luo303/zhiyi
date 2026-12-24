@@ -3,6 +3,18 @@ fastapi==0.168.4
 pydantic-settings==2.16.4
 uvicorn==0.41.0
 
+# Runtime: synchronous PostgreSQL transactions and the single Alembic migration history.
+SQLAlchemy==2.0.45
+alembic==1.18.4
+psycopg[binary]==3.2.13
+
+# Runtime: official clients matching the fixed Elasticsearch 8 and MinIO services.
+elasticsearch==8.15.1
+minio==7.2.20
+
+# Static Compose contract checks (Docker Compose remains the runtime authority).
+PyYAML==6.0.3
+
 # Test/contract: in-process HTTP and behavior tests.
 httpx2==2.18.2
 pytest==9.0.3
