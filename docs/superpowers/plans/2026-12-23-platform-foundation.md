@@ -167,27 +167,27 @@ git commit -m "feat: add isolated development infrastructure"
 - Consumes: Task 1 `AuthenticatedUser`、`CourseContext`、cursor/错误；Task 2 session 工厂和迁移。
 - Produces: `normalize_email(email: str) -> str`；`IdentityService.register/login/logout/get_session`；`get_authenticated_user(request: Request) -> AuthenticatedUser`；`require_csrf(request: Request, user: AuthenticatedUser) -> None`；`CourseService.get_owned_course(user_id: UUID, course_id: UUID, include_archived: bool = False) -> CourseContext`；`IdempotencyService.begin(owner_id: UUID, operation: str, key: str, request_body: bytes) -> IdempotencyDecision`。
 
-- [ ] **Step 1: 写邮箱、密码和会话失败测试**
+- [x] **Step 1: 写邮箱、密码和会话失败测试**
 
 覆盖 trim/小写/IDNA、非法控制字符、12–128 Unicode 码点、NUL；注册/登录成功、重复邮箱、统一错误、密码错误、禁用、过期、撤销、退出和 token 轮换。断言 DB 只有 Argon2id 密码哈希与 token/CSRF hash；Cookie HttpOnly、SameSite=Lax、Path=/、生产 Secure；日志/响应不含秘密。先运行红测。
 
-- [ ] **Step 2: 实现身份服务和 CSRF**
+- [x] **Step 2: 实现身份服务和 CSRF**
 
 使用 `argon2-cffi` 的 Argon2id 默认参数并锁定版本；session/CSRF 原始值使用安全随机数，DB 仅存 SHA-256/HMAC。登录/注册校验受控 Origin；其余 Cookie 写请求要求 `X-CSRF-Token`。会话有效期默认 7 天、生产不自动续期。实现统一认证依赖，禁止请求体 `owner_id` 覆盖。
 
-- [ ] **Step 3: 写课程 API、权限和幂等失败测试**
+- [x] **Step 3: 写课程 API、权限和幂等失败测试**
 
 覆盖课程 CRUD、默认 `COURSE_ONLY`、别名由服务端生成、分页 cursor、version/If-Match 冲突、归档/恢复和记忆开关。权限矩阵执行本人/另一用户 × 读/建/改/删；URL ID 替换、body owner 伪造、他人 generation profile、归档上传/问答前置检查均 404/409。`Idempotency-Key` 1–128 字符，同 key 同请求返回原结果，同 key 不同 body 409，不同 owner 不复用。
 
-- [ ] **Step 4: 实现课程服务、通用幂等和迁移**
+- [x] **Step 4: 实现课程服务、通用幂等和迁移**
 
 所有路由调用 `get_owned_course` 并传 `CourseContext`；服务层处理行锁/条件 version 更新和归档。`idempotency_records` 唯一 `(owner_id,operation,idempotency_key)`，保存 canonical body SHA-256、聚合 ID、状态、结果引用；固定 operation 枚举。并发注册/幂等测试必须观察 DB 唯一约束，不只 mock。
 
-- [ ] **Step 5: 运行认证课程全部测试并生成契约**
+- [x] **Step 5: 运行认证课程全部测试并生成契约**
 
 运行 `.venv/bin/python -m pytest backend/tests/unit/test_identity_rules.py backend/tests/integration/test_auth_sessions.py backend/tests/integration/test_course_ownership.py backend/tests/integration/test_idempotency.py backend/tests/contract/test_auth_api.py backend/tests/contract/test_courses_api.py -q`，预期全绿。运行 `.venv/bin/python scripts/check_contracts.py --write && .venv/bin/python scripts/check_contracts.py`，预期无 drift。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add backend migrations contracts README.md

@@ -4,7 +4,7 @@
 
 知忆以高校学生自己上传的课程资料为事实边界，将分散的课件、大纲、实验指导、习题和笔记统一解析与索引，提供带可验证引用的课程问答，并把学习偏好、疑问和复习反馈沉淀为可查看、可纠正、可遗忘的长期记忆。
 
-> **当前状态：T00/T01 已完成。** 已提供可在开发环境运行的 FastAPI 骨架、共享 API 契约、独立 PG/ES/MinIO Compose、依赖健康探测和 Alembic 初始迁移；认证、课程 CRUD、上传、检索、问答、记忆和复习仍未实现。下文的业务流程仍是设计目标。
+> **当前状态：T00–T02 后端已验证。** 已提供 FastAPI、共享契约、独立 PG/ES/MinIO、迁移、会话认证、个人课程与学习设置 API。前端页面、Worker、上传、检索、问答、长期记忆与复习尚未实现。
 
 ## 设计目标
 
@@ -32,7 +32,8 @@
 
 - [技术方案审核包](docs/superpowers/specs/REVIEW.md)（架构负责人审核入口）
 - [技术规格总索引](docs/superpowers/specs/README.md)（按架构、平台、核心功能、学习体验、评测分类）
-- [团队实施计划入口](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)（已批准；T00/T01 已交付，后续任务按计划执行）
+- [团队实施计划入口](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)（已批准，按任务分支交付）
+- [认证、课程与学习设置](docs/superpowers/specs/20-core-features/f02-f03-auth-courses-design.md)（T02 后端验收记录）
 - [系统总体设计](docs/superpowers/specs/00-overview/system-design.md)
 - [团队交付与功能拆分](docs/superpowers/specs/00-overview/team-delivery-design.md)
 - [F00 共享工程与 API 契约](docs/superpowers/specs/10-platform/f00-shared-contracts-design.md)
@@ -130,6 +131,19 @@ docker compose -p zhiyi-dev \
 
 该命令保留数据卷；不要在日常启动或停止时添加 `--volumes`。
 
+### 认证与课程 API
+
+执行迁移至 `0002_idempotency_records` 后，通过 [OpenAPI 契约](contracts/openapi.json) 查看请求和响应字段。业务路径统一以 `/api/v1` 开头，认证与课程接口的 JSON 请求体上限为 32 KiB。
+
+1. 在 `AUTH_ORIGINS` 中配置允许的完整来源，生产环境仅接受 HTTPS。写请求需携带允许的 Origin，缺失时校验 Referer。前端开发使用同源代理。
+2. 向 `POST /auth/register` 或 `POST /auth/login` 提交邮箱和 12–128 个字符的密码。客户端需保留两个 HttpOnly Cookie。会话默认 7 天，使用 `SESSION_DAYS` 调整。
+3. 调用 `GET /auth/session` 获取 CSRF 令牌。除注册、登录外，写操作都要发送 `X-CSRF-Token`。切换会话后重新获取，退出使用 `POST /auth/logout`。
+4. `POST /courses` 需要随机 `Idempotency-Key`，同一操作重试时复用。使用 `GET /courses` 分页查询，课程默认仅使用课程资料。T04 接入前，省略模型配置或传 null。
+5. `PATCH /courses/{course_id}` 和 `PATCH /courses/{course_id}/memory-settings` 传入最新 `version` 或带引号的 `If-Match`。版本冲突返回 409，需刷新课程。记忆开关已持久化，记忆采集与读取由后续任务实现。
+6. 确认保留资料后，调用 `DELETE /courses/{course_id}?confirm=true` 并携带 `If-Match` 归档。查询时加 `include_archived=true` 可见归档课程，使用课程 PATCH 提交 `restore=true` 和最新版本恢复。
+
+注册和登录共享进程内限流，多进程部署前需要统一限流。密码使用已锁定的 `argon2-cffi` 实现 Argon2id，避免自行实现密码哈希。邮箱使用 `email-validator` 进行语法和 IDNA 校验，替代手写正则，不执行 DNS 查询。
+
 ### 测试与依赖锁定
 
 ```bash
@@ -141,11 +155,9 @@ docker compose -p zhiyi-dev \
 ZHIYI_INTEGRATION=1 .venv/bin/python -m pytest -q
 
 # 依赖变更后更新带哈希的锁文件。
-uv pip compile --python .venv/bin/python --generate-hashes \
+uv pip compile --python .venv/bin/python --universal --generate-hashes \
   requirements/base.in -o requirements/base.txt
 ```
-
-当前 `/health/live` 不访问依赖；`/health/ready` 并行探测 PG/ES/MinIO，成功返回分项状态，任一失败返回安全 503。`/_test/*` 仅存在于 `APP_ENV=test`，不属于公开 API。前端、Worker、完整部署、索引恢复与离线评测仍为 `NOT_RUN`。
 
 当前 `/health/live` 不访问依赖；`/health/ready` 并行探测 PG/ES/MinIO，成功返回分项状态，任一失败返回安全 503。`/_test/*` 仅存在于 `APP_ENV=test`，不属于公开 API。测试默认跳过真实基础设施；仅在 Compose 已启动且开发环境 `.env` 完整时，设置 `ZHIYI_INTEGRATION=1` 运行集成测试。前端、Worker、完整部署、索引恢复与离线评测仍为 `NOT_RUN`。
 
@@ -158,17 +170,7 @@ uv pip compile --python .venv/bin/python --generate-hashes \
 
 计划分别提供基础设施 Compose 与完整部署 Compose，复用相同锁定基础设施镜像；部署时构建项目自身镜像，不拉取其他版本基础设施镜像。
 
-待设计确认后，实施顺序建议为：
-
-1. 基础设施探测、健康检查、配置与数据库迁移。
-2. 用户/课程/文档上传、异步解析和可恢复索引。
-3. 混合检索、流式问答、引用定位与失败处理。
-4. 检索和问答评测基线。
-5. 长期记忆、复习卡与 FSRS 调度。
-6. 智能界面和完整浏览器链路。
-7. 全量评测、消融、失败分析和最终报告。
-
-每个阶段以对应 Spec、测试和文档更新作为完成条件，而不是只完成页面或接口。
+后续任务按[团队实施计划](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)推进，下一步为 T03 持久任务与 Worker。每个阶段按对应 Spec、测试和文档验收。
 
 ## 评测承诺
 
@@ -220,4 +222,4 @@ git config core.hooksPath .githooks
 - 生成模型采用用户 BYOK，前端配置页填写兼容接口、模型名和密钥；后端加密保存且不回显，浏览器不直接调用模型。
 - 当前首期范围为个人私有课程、无教师端、无 OCR，支持 DOCX/PPTX/PDF/Markdown。
 - 通用知识辅助默认关闭，开启后与课程引用回答明确分区；课程事实、复习卡仍只能来自课程资料。
-- F00–F14 功能技术与文件级实施计划已于 2026-12-23 审核通过；T00/T01 已按独立分支交付。当前不提供课程上传、检索、问答、记忆或复习功能。
+- F00–F14 功能技术与文件级实施计划已于 2026-12-23 审核通过；T00–T02 后端已通过测试。当前不提供课程上传、检索、问答、记忆或复习功能。

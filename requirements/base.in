@@ -3,6 +3,10 @@ fastapi==0.168.4
 pydantic-settings==2.16.4
 uvicorn==0.41.0
 
+# T02: password hashing and mailbox syntax/IDNA (no DNS lookups).
+argon2-cffi==25.1.0
+email-validator==2.3.0
+
 # Runtime: synchronous PostgreSQL transactions and the single Alembic migration history.
 SQLAlchemy==2.0.45
 alembic==1.18.4
