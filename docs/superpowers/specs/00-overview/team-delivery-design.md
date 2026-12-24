@@ -37,7 +37,7 @@
 
 | 编号 | 功能 | 用户目标/主要交付 | 依赖 | 详细规格状态 |
 | --- | --- | --- | --- | --- |
-| F00 | 工程骨架与共享契约 | 本地开发、配置、错误/分页/ID/时钟、测试基础设施 | 无 | [规格](../10-platform/f00-shared-contracts-design.md) |
+| F00 | 工程骨架与共享契约 | 开发环境配置、错误/分页/ID/时钟、测试基础设施 | 无 | [规格](../10-platform/f00-shared-contracts-design.md) |
 | F01 | 基础设施与部署 | 独立 PG/ES/MinIO；开发仅容器化基础设施，部署统一编排 | F00 | [规格](../10-platform/f01-f14-infrastructure-deployment-design.md) |
 | F02 | 认证、用户与数据隔离 | 注册、登录、Cookie/CSRF、统一所有权验证 | F00 | [规格](../20-core-features/f02-f03-auth-courses-design.md) |
 | F03 | 课程与学习设置 | 多课程 CRUD、归档、回答模式、生成配置引用 | F02 | [规格](../20-core-features/f02-f03-auth-courses-design.md) |
@@ -125,7 +125,7 @@
 - 任务只修改授权范围；需要改共享 Schema/迁移时先通过架构审核，并更新所有依赖方。
 - 提交前运行功能对应验证；在本分支提交，推送分支，由开发者在 GitHub 创建 PR。
 - PR 至少包含：对应 Spec/任务编号、实现摘要、验证命令与真实结果、未覆盖项、数据/模型调用情况。
-- `main` 只能通过 PR 合并；本地 hook 和 GitHub 分支保护共同防止直接推送。
+- `main` 只能通过 PR 合并；开发环境 hook 和 GitHub 分支保护共同防止直接推送。
 - 数据库迁移和 Schema 变更保持向后兼容或明确协调窗口，不能让正在开发的相邻分支无提示失效。
 
 ## 8. 冻结前的架构审核清单

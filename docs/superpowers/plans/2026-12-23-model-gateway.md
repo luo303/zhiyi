@@ -6,7 +6,7 @@
 
 **Architecture:** 业务服务只依赖 `EmbeddingProvider` 和 `GenerationProvider` 协议，供应商适配器负责 OpenAI-compatible HTTP 转换。用户密钥采用独立 DEK 的信封加密；所有生成请求经服务端 URL/DNS/连接目标校验和有界上游调用。
 
-**Tech Stack:** Python 3.12、FastAPI、Pydantic 2、SQLAlchemy 2、httpx、cryptography AES-GCM/HKDF、pytest、本地可控 HTTP 测试服务器。
+**Tech Stack:** Python 3.12、FastAPI、Pydantic 2、SQLAlchemy 2、httpx、cryptography AES-GCM/HKDF、pytest、受控 HTTP 测试服务器。
 
 **Spec:** `docs/superpowers/specs/20-core-features/f11-model-gateway-design.md`、`docs/superpowers/specs/10-platform/f00-shared-contracts-design.md`、`docs/superpowers/specs/10-platform/f04-job-queue-design.md`、`docs/superpowers/specs/20-core-features/f02-f03-auth-courses-design.md`。
 
@@ -16,7 +16,7 @@
 - 生成模型仅首期 OpenAI-compatible Chat Completions；模型名由用户填写，不在业务代码写死。
 - 浏览器不直连供应商；密钥只提交一次、不可回显，不写日志/trace/localStorage/任务 payload/Git。
 - 每条凭据随机 256-bit DEK；使用成熟 AEAD、随机 nonce 和绑定配置身份的 AAD，不自写算法。
-- 默认拒绝私网、loopback、链路本地、组播、保留地址和云元数据；重定向重新完整校验或禁用。
+- 默认拒绝私网、loopback、link-local、组播、保留地址和云元数据；重定向重新完整校验或禁用。
 - 参数仅允许 `temperature,max_tokens,top_p`；连接/读取/总超时、响应体、并发、速率和重试均有上限。
 - 配置被替换/删除后 Worker 重新加载并验证，旧任务不得继续使用旧凭据。
 - 真实模型能力测试只在用户点击或明确批准的运维探测时执行；不包含课程原文，不自动跑评测。
@@ -68,7 +68,7 @@ scripts/probe_embedding.py                   # 显式真实能力探测；无默
 
 - [ ] **Step 2: 实现信封加密和配置规则**
 
-采用 AES-256-GCM，随机 32-byte DEK、两个独立随机 12-byte nonce；部署主密钥经 HKDF-SHA256 派生 KEK，info 固定 `zhiyi/model-credential-kek/v1`。AAD 绑定 `owner_id/profile_id/key_version/purpose` 的规范编码。明文 SecretStr 不写入日志或持久任务；主密钥只从环境读取，格式与本地生成说明写入无秘密示例。
+采用 AES-256-GCM，随机 32-byte DEK、两个独立随机 12-byte nonce；部署主密钥经 HKDF-SHA256 派生 KEK，info 固定 `zhiyi/model-credential-kek/v1`。AAD 绑定 `owner_id/profile_id/key_version/purpose` 的规范编码。明文 SecretStr 不写入日志或持久任务；主密钥只从环境读取，格式与开发环境生成说明写入无秘密示例。
 
 - [ ] **Step 3: 实现模型表、默认选择和迁移**
 
@@ -97,7 +97,7 @@ git commit -m "feat: encrypt user model credentials"
 
 - [ ] **Step 1: 写 URL/DNS 攻击样例失败测试**
 
-覆盖非 HTTPS、userinfo、控制字符、异常端口、任意 query、IP 整数/十六进制/IPv4-mapped IPv6、loopback、私网、链路本地、组播、保留、未指定地址、元数据地址、DNS 多 A/AAAA 中一个私网、解析后变化、重定向至私网。公网测试域名用注入 resolver，不依赖真实互联网。`ALLOW_PRIVATE_MODEL_ENDPOINTS=true` 只对明确受控测试配置生效。
+覆盖非 HTTPS、userinfo、控制字符、异常端口、任意 query、IP 整数/十六进制/IPv4-mapped IPv6、loopback、私网、link-local、组播、保留、未指定地址、元数据地址、DNS 多 A/AAAA 中一个私网、解析后变化、重定向至私网。公网测试域名用注入 resolver，不依赖真实互联网。`ALLOW_PRIVATE_MODEL_ENDPOINTS=true` 只对明确受控测试配置生效。
 
 - [ ] **Step 2: 运行失败测试并实现规范化/解析策略**
 
@@ -105,7 +105,7 @@ git commit -m "feat: encrypt user model credentials"
 
 - [ ] **Step 3: 写真实连接目标和资源上限失败测试**
 
-用本任务启动的本地临时 HTTP 测试服务与显式私网测试开关模拟端点；伪造 resolver/transport 证明 DNS 校验后 peer 变化仍被拒绝。覆盖连接/读取/总超时、响应体超限、无效 TLS、每用户并发/速率限制。不得通过关闭 TLS 或跳过 peer 校验让测试通过。
+用本任务启动的受控临时 HTTP 测试服务与显式私网测试开关模拟端点；伪造 resolver/transport 证明 DNS 校验后 peer 变化仍被拒绝。覆盖连接/读取/总超时、响应体超限、无效 TLS、每用户并发/速率限制。不得通过关闭 TLS 或跳过 peer 校验让测试通过。
 
 - [ ] **Step 4: 实现有界 ProviderHttpClient 并运行测试**
 
@@ -168,7 +168,7 @@ git commit -m "feat: manage private model profiles"
 
 - [ ] **Step 1: 写 Embedding 响应失败测试**
 
-本地可控桩覆盖 1024 维正常结果、空输入、条数不符、顺序不符、actual_model 不符、1023/1025 维、NaN/Infinity、超限输入、401、429、5xx、超时和截断。仅有效结果 L2 归一化并返回实际 profile；失败不得生成可发布批次。运行红测。
+受控测试桩覆盖 1024 维正常结果、空输入、条数不符、顺序不符、actual_model 不符、1023/1025 维、NaN/Infinity、超限输入、401、429、5xx、超时和截断。仅有效结果 L2 归一化并返回实际 profile；失败不得生成可发布批次。运行红测。
 
 - [ ] **Step 2: 实现 SiliconFlow Embedding 适配器**
 

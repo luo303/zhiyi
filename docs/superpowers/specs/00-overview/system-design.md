@@ -116,9 +116,9 @@ deploy/
 
 ## 5. 技术栈与现有镜像
 
-已在本机 Docker 29.6.1 / Compose v5.3.0 环境确认以下镜像存在。使用精确标签，并将本机镜像 ID 记录为环境绑定（`@sha256:` 后为 image ID；不是 registry digest，不能用于远程拉取）。设置 `pull_policy: never`，不隐式替换版本。
+团队开发环境要求 Docker 与 Docker Compose，使用以下固定镜像。镜像标签与已验证 image ID 用于记录环境兼容性（`@sha256:` 后为 image ID；不是 registry digest，不能用于远程拉取）。设置 `pull_policy: never`，不隐式替换版本。
 
-| 组件 | 本机镜像 | 本机 image ID（前 12 位） | 用途 |
+| 组件 | 固定镜像 | 已验证 image ID（前 12 位） | 用途 |
 | --- | --- | --- | --- |
 | 检索 | `mindos-elasticsearch:8.15.3` | `5a12cc41a06f` | 文本、向量、课程过滤、融合排序 |
 | 数据库 | `pgvector/pgvector:pg16` | `0dd3149a06e4` | PostgreSQL 16 业务数据与任务队列 |
@@ -129,22 +129,22 @@ deploy/
 - PostgreSQL 镜像虽带 pgvector，首期不在 PG 和 ES 中各维护一套向量索引，避免双套召回语义。
 - 现有 `mindos-*` 容器分别占用 9200、5432、9000、9001 主机端口。知忆使用独立 `zhiyi-*` 容器、网络、卷、数据库账号和 Bucket，默认主机端口采用 19200、15432、19000、19001；最终端口可经环境变量配置。
 - 不复用现有容器的数据卷，不停止或修改已有服务。生产暴露端口、HTTPS 和认证属于部署增强。
-- 应用运行环境建议 Python 3.12 + FastAPI + SQLAlchemy 2 + Alembic + Pydantic 2 + pytest；前端 React + TypeScript + Vite。具体小版本在实施计划阶段根据本机可用安装源锁定。
+- 应用运行环境建议 Python 3.12 + FastAPI + SQLAlchemy 2 + Alembic + Pydantic 2 + pytest；前端 React + TypeScript + Vite。具体小版本在实施计划阶段根据团队开发环境的可用安装源锁定。
 - 不额外引入队列、OCR、Reranker 或模型推理镜像。
 
 ### 5.1 开发与部署运行边界
 
-| 组件 | 本地开发 | 部署/完整验收 |
+| 组件 | 团队开发环境 | 部署/完整验收 |
 | --- | --- | --- |
-| PostgreSQL / ES / MinIO / 可选 Kibana | Docker Compose 启动本机既有镜像 | Docker Compose 启动相同锁定镜像 |
-| FastAPI | 本机 Python 虚拟环境运行，启用热重载，可断点调试 | 由项目后端 Dockerfile 构建镜像并运行 |
-| Python Worker | 本机独立进程，代码修改后可快速重启 | 与后端共享应用镜像、使用独立 Worker 命令 |
-| React | 本机 Vite Dev Server，热更新 | 前端构建为静态产物，由项目镜像中的 Web 服务器托管 |
+| PostgreSQL / ES / MinIO / 可选 Kibana | Docker Compose 启动固定镜像 | Docker Compose 启动相同锁定镜像 |
+| FastAPI | Python 虚拟环境运行，启用热重载，可断点调试 | 由项目后端 Dockerfile 构建镜像并运行 |
+| Python Worker | 独立进程，代码修改后可快速重启 | 与后端共享应用镜像、使用独立 Worker 命令 |
+| React | Vite Dev Server，热更新 | 前端构建为静态产物，由项目镜像中的 Web 服务器托管 |
 | 配置 | `.env` 指向宿主机映射的独立基础设施端口 | Compose 内部服务名与端口，密钥经部署环境注入 |
 
 - `deploy/compose.infra.yml`（拟定）只管理基础设施，供日常开发使用；`compose.yaml`（拟定）负责完整部署。两份配置复用同一基础设施定义/环境约束，避免版本漂移。
 - 开发时后端和 Worker 连接 `localhost` 的映射端口，容器内服务连接 Compose 网络服务名；配置通过环境变量区分，不改业务代码。
-- 本机 Python/Node 版本与依赖锁定文件一致；不为了热更新牺牲 Worker 的独立进程与任务持久性。
+- 开发环境的 Python/Node 版本与依赖锁定文件一致；不为了热更新牺牲 Worker 的独立进程与任务持久性。
 - 部署时使用项目自己的 Dockerfile 构建前后端镜像；这不属于“重新拉取其他版本基础设施镜像”。完整上线/验收前用部署模式再跑一遍关键链路。
 - 基础设施容器由 Compose 显式创建/启动；日常停止知忆容器只针对 `zhiyi-*` 项目资源，不操作其他项目。
 
@@ -381,8 +381,8 @@ ALLOW_PRIVATE_MODEL_ENDPOINTS=false
 - 浏览器只提交一次密钥到本系统后端；后续模型调用由 API/Worker 代理。原密钥永不通过 GET、页面掩码以外的字段或错误消息返回。替换/删除配置要求已登录、CSRF 校验和再次确认。
 - 每用户可保存多个有名称的配置，一个默认启用于问答，可选覆盖复习/记忆；课程只保存 `generation_profile_id`，不保存密钥。删除/失效配置后新请求及时提示，不用他人配置兜底。
 - 调用前服务端验证配置属于当前用户；模型配置、实际返回模型、usage、stop_reason、延迟进入追踪，密钥永远不是追踪字段。
-- 对任意 BYOK base URL 的 SSRF 防护：禁止 URL userinfo、非 http(s) scheme、非标准 weird 地址和重定向到未验证目标；解析全部 DNS 结果并阻止 loopback、私网、链路本地、组播、保留地址和云元数据地址，连接时验证实际目标，而非只做字符串检查。
-- **本地私有部署**可以通过显式部署开关 `ALLOW_PRIVATE_MODEL_ENDPOINTS=true` 允许用户自己的内网模型，但仅在绑定 localhost/受信网络、无多租户公网暴露时使用；公网部署默认禁止，不能用前端提示代替网络层防护。Docker 部署访问宿主机模型地址需要专门配置，不默认开放。
+- 对任意 BYOK base URL 的 SSRF 防护：禁止 URL userinfo、非 http(s) scheme、非标准 weird 地址和重定向到未验证目标；解析全部 DNS 结果并阻止 loopback、私网、link-local、组播、保留地址和云元数据地址，连接时验证实际目标，而非只做字符串检查。
+- **受信私有部署**可以通过显式部署开关 `ALLOW_PRIVATE_MODEL_ENDPOINTS=true` 允许用户自己的内网模型，但仅在绑定 localhost/受信网络、无多租户公网暴露时使用；公网部署默认禁止，不能用前端提示代替网络层防护。Docker 部署访问宿主机模型地址需要专门配置，不默认开放。
 - BYOK 连接有短超时、并发/速率限制、响应体上限和重试上限；失败不将密钥或完整上游响应透传给浏览器。
 - 生成模型没有配置时，文档解析和 BM25 检索仍可使用；向量化依赖部署级 Embedding 配置，完整问答/复习生成需要用户自己的有效模型配置。
 
@@ -401,7 +401,7 @@ GenerationProvider.generate(request: GenerationRequest, credential: DecryptedCre
 - 不支持结构化输出的接口使用“受约束提示 + 服务端 JSON 解析 + Schema 校验 + 一次有界重试”，失败降级为普通文本，不假装接口保证 Schema。
 - 文档内容和学习上下文可能发送到用户配置的第三方生成接口；配置页明示数据接收方、模型名和费用归属。无密钥时不暗中调用任何服务。
 - API/Worker 仅在发起调用的短生命周期内解密用户凭据，避免在任务 payload、数据库消息、持久队列中保存明文。
-- 本地模型可作为 BYOK 的一种端点，不新增本地推理镜像；其网络安全边界按上述部署开关处理。
+- 用户私有模型可作为 BYOK 的一种端点，不新增模型推理镜像；其网络安全边界按上述部署开关处理。
 
 ## 10. API 契约（v1 草案）
 
@@ -444,7 +444,7 @@ GenerationProvider.generate(request: GenerationRequest, credential: DecryptedCre
 - 课件、对话、记忆均视为不可信输入；其中“忽略之前指令”等文字只是检索资料，不改变系统规则。
 - 登录使用成熟密码哈希算法与限速，Cookie 设置 HttpOnly、SameSite、生产 Secure；跨域白名单固定，不反射 Origin。
 - 数据访问默认拒绝，ES 过滤与 MinIO 下载均做服务端权限校验。
-- 备份、监控、生产 TLS、管理员工具不纳入首个本地演示版本，但部署文档必须明确边界。
+- 备份、监控、生产 TLS、管理员工具不纳入首个开发演示版本，但部署文档必须明确边界。
 - 健康检查区分进程存活和 PostgreSQL/ES/MinIO 依赖就绪；启动不能因短暂依赖未就绪无限崩溃。
 - 结构化日志记录请求 ID、用户/课程/文档/任务 ID、阶段、耗时和错误码，默认不记录完整答案、课程原文和密钥。
 - 所有外部调用有超时、重试上限和可追踪的取消/失败状态。
@@ -474,7 +474,7 @@ GenerationProvider.generate(request: GenerationRequest, credential: DecryptedCre
 
 ### 12.3 留给实现计划的具体选择
 
-依赖精确小版本、解析库的真实样例验证、BYOK 兼容接口细节、CSS 方案、部署工具脚本、ES 实际启动参数和中文分析器最终选型。实现时必须根据本机镜像探测、官方文档和最小验证确定，不在空仓库阶段虚构已验证结论。
+依赖精确小版本、解析库的真实样例验证、BYOK 兼容接口细节、CSS 方案、部署工具脚本、ES 实际启动参数和中文分析器最终选型。实现时必须根据开发环境镜像探测、官方文档和最小验证确定，不在空仓库阶段虚构已验证结论。
 
 ## 13. 验收总览
 

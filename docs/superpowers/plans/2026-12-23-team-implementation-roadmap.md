@@ -16,12 +16,12 @@
 - Python 3.12、FastAPI、SQLAlchemy 2、Alembic、Pydantic 2；React、TypeScript、Vite。
 - 后端模块化单体 + 独立 Worker；PostgreSQL 为事实源，ES 为可重建派生索引，MinIO 保存原文。
 - 基础设施仅使用规格锁定镜像并设置 `pull_policy: never`，不拉取或替换其他版本。
-- 开发仅容器化基础设施；FastAPI、Worker、Vite 在本机运行。完整部署另行验收。
+- 开发仅容器化基础设施；FastAPI、Worker、Vite 在开发环境运行。完整部署另行验收。
 - 不引入 Redis、Kafka、微服务、另一向量数据库、OCR 或模型推理镜像。
 - 所有写操作服务端鉴权、CSRF、幂等和归属验证；非本人资源默认 404。
 - 默认 `COURSE_ONLY`；通用补充独立保存/展示，不能作为课程引用或复习依据。
 - 文档只有完整发布后才 `ACTIVE`；PG 活动版本集合是 ES 查询的强制闸门。
-- 业务记录、Outbox/任务和审计在同一 PG 本地事务；Worker 至少一次执行，提交前验证租约与 generation。
+- 业务记录、Outbox/任务和审计在同一 PG 数据库事务；Worker 至少一次执行，提交前验证租约与 generation。
 - 密钥只写不回显，不进入日志、trace、任务 payload、localStorage 或 Git。
 - 测试使用独立知忆资源；清理前验证 Compose project、数据库、Bucket 和索引前缀，禁止操作 `mindos-*`。
 - 设计偏离必须先更新对应 Spec 并交架构审核；实施选择不得反向改写已确认业务规则。

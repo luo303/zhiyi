@@ -99,11 +99,11 @@ Embedding 请求使用部署配置的固定 base URL 和密钥，批大小/输�
 
 ## 6. SSRF 与出口安全
 
-1. 仅允许 HTTPS（显式本地开发白名单可允许受控 HTTP）；拒绝 userinfo、非默认异常端口、控制字符、IP 混淆表示和任意 URL query。
-2. URL 规范化后解析全部 A/AAAA，阻止 loopback、私网、链路本地、组播、保留、未指定地址和云元数据地址。
+1. 仅允许 HTTPS（显式开发环境白名单可允许受控 HTTP）；拒绝 userinfo、非默认异常端口、控制字符、IP 混淆表示和任意 URL query。
+2. URL 规范化后解析全部 A/AAAA，阻止 loopback、私网、link-local、组播、保留、未指定地址和云元数据地址。
 3. 连接时固定/验证实际 IP，处理 DNS rebinding；禁止自动跟随重定向，或每次重新完整校验。
 4. 设置连接/读取/总超时、响应体上限、TLS 校验、每用户并发/速率与有界重试。
-5. `ALLOW_PRIVATE_MODEL_ENDPOINTS=true` 只用于明确受信本地/私网部署，不公网多租户开启；Docker 访问宿主机需专门网络配置。
+5. `ALLOW_PRIVATE_MODEL_ENDPOINTS=true` 只用于明确受信私有部署，不公网多租户开启；Docker 访问宿主机需专门网络配置。
 6. 上游错误只映射安全错误码和简短信息，不透传 Authorization、完整 URL、密钥或完整响应。
 
 ## 7. 失败与业务行为

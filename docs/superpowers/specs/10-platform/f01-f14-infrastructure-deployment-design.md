@@ -1,13 +1,13 @@
 # F01/F14 基础设施、运行与部署技术方案
 
-- 状态：已批准待开发（2026-12-23）；尚未创建或启动知忆基础设施
+- 状态：T01 已实测（2026-12-24）；开发基础设施与初始迁移完成，完整部署尚未开始
 - 日期：2026-12-23
 - 前置：[F00 共享契约](f00-shared-contracts-design.md)
 - 责任：平台/部署负责人
 
 ## 1. 交付目标
 
-提供可重复的本地开发和完整部署环境。开发模式仅容器化 PostgreSQL、Elasticsearch、MinIO 和可选 Kibana；FastAPI、Worker、Vite 在本机热重载。部署模式使用项目镜像统一管理应用和基础设施。
+提供可重复的团队开发环境和完整部署环境。开发模式仅容器化 PostgreSQL、Elasticsearch、MinIO 和可选 Kibana；FastAPI、Worker、Vite 在开发环境运行，支持热重载。部署模式使用项目镜像统一管理应用和基础设施。
 
 不重新拉取或替换既有镜像，不连接、停止或修改任何 `mindos-*` 服务或数据卷。
 
@@ -23,9 +23,9 @@
 | ES 主机端口 | `19200` | 默认不公网暴露 |
 | MinIO API/Console | `19000/19001` | 默认不公网暴露 |
 | Bucket | `zhiyi-dev-documents` | `zhiyi-documents` |
-| 数据库/账号 | `zhiyi` / 独立非超级用户 | 独立账号与秘密注入 |
+| 数据库/账号 | `zhiyi` / 当前为镜像 bootstrap 超级用户；应用最小权限角色留待部署硬化 | 独立账号与秘密注入 |
 
-端口通过 `ZHIYI_*_PORT` 注入。连接 URL 不由开发者手写拼接，统一由设置对象读取。`.env` 保存本地秘密且不提交；`.env.example` 只包含已实现的配置项。
+端口通过 `ZHIYI_*_PORT` 注入。连接 URL 不由开发者手写拼接，统一由设置对象读取。`.env` 保存开发环境秘密且不提交；`.env.example` 只包含已实现的配置项。
 
 ## 3. 固定镜像与探测任务
 
@@ -44,7 +44,7 @@
 2. 编写 `deploy/compose.infra.yml`，只声明知忆资源。
 3. `docker compose config` 校验后启动；记录实际启动日志和健康结果。
 4. 用 Python 客户端执行最小 PG/ES/MinIO 事务与查询，确认不是仅端口开放。
-5. 把真实命令、镜像 ID、限制写入 README，不将本机 image ID 当 registry digest。
+5. 把真实命令、镜像 ID、限制写入 README，不将开发环境 image ID 当 registry digest。
 
 若定制 ES 无法按官方默认方式启动，先根据镜像 inspect 和日志修正知忆 Compose，不替换镜像或操作其他容器。
 
@@ -77,7 +77,7 @@ backend/app/core/health.py    # liveness/readiness
 - 所有跨资源表保存 `owner_id` 或可通过不可变父关系验证，复合外键防止 `(course_id, owner_id)` 错配。
 - 迁移测试：空库升级、逐版本升级、 downgrade（若声明支持）、重复执行防护、危险表/索引命名检查。
 
-## 6. 本地开发与测试隔离
+## 6. 开发环境与测试隔离
 
 计划提供（只有实际运行后才能写成已验证命令）：
 
@@ -85,7 +85,7 @@ backend/app/core/health.py    # liveness/readiness
 docker compose -f deploy/compose.infra.yml --env-file .env up -d
 python -m venv .venv
 # 安装锁定后端依赖后：alembic upgrade head
-# 本机分别启动 FastAPI、Worker 和 Vite
+# 在开发环境分别启动 FastAPI、Worker 和 Vite
 # 停止时仅针对 zhiyi-dev Compose project
 ```
 
@@ -109,8 +109,28 @@ python -m venv .venv
 
 1. `docker compose config` 不含秘密且基础设施 `pull_policy: never`。
 2. 从空知忆卷启动三个必需服务，readiness 全通过；重复启动不重建数据。
-3. 本机 FastAPI/Worker 修改代码不需构建应用容器。
+3. 开发环境 FastAPI/Worker 修改代码不需构建应用容器。
 4. PG 可迁移/回滚至指定基线；ES 可建 1024 维测试索引；MinIO 可上传/下载校验 hash。
 5. 测试清理不影响任何非知忆资源。
 6. 完整部署执行迁移后，API/Worker/Web 通过健康检查，上传与 SSE 经 Web 代理可用。
 7. 失败依赖、错误凭据、端口冲突有明确错误，不无限重启或打印秘密。
+
+## 10. T01 实测记录（2026-12-24）
+
+- Compose `name=zhiyi-dev`；三服务均 `pull_policy: never`、`restart: "no"`、独立容器/卷/网络；端口绑定 `127.0.0.1`。
+- 重复 `up -d postgres elasticsearch minio` 已验证幂等，第二次仅显示 Running，无 Recreate。
+- 镜像 ID（开发环境 inspect，非 registry digest）：
+  - `mindos-elasticsearch:8.15.3` → `sha256:5a12cc41a06f8772941b6a71aba9bfb9a9abacbe71caf0c37a85112ac13cf752`
+  - `pgvector/pgvector:pg16` → `sha256:0dd3149a06e4579a0d70d8fef9945636cd514005e7237deb27f9b67886f8dc4f`
+  - `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` → `sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372`
+- 真实探测全部通过：
+  - PG：16.15、UTF8、UTC、`SKIP LOCKED`、pgvector `vector_dims`、事务回滚。
+  - ES：8.15.3、认证、1024 维 `dense_vector`、bulk、alias、kNN。
+  - MinIO：Bucket 创建、上传/下载 SHA-256 一致、预签名 GET。
+- 迁移：0001 空库 upgrade、重复 upgrade、downgrade 到 base、约束（邮箱唯一、外键、answer_mode 枚举）、非空无版本库拒绝。
+- 健康：`/health/live` 200 不访问依赖；`/health/ready` 200 返回 PG/ES/MinIO 分项 `ok`，失败映射为安全 503。
+- 测试：T00+T01 完整套件 50 passed（含真实集成），OpenAPI drift 通过。
+- 团队开发环境使用标准 `docker compose` 命令；个人工具路径、操作系统差异和临时排错过程不写入团队启动文档。
+- 未运行：Kibana、中文分析器、完整部署（API/Worker/Web 容器化）、上传/SSE 代理、最小权限应用角色、真实模型调用、课程业务功能。
+- 开发 PG 使用镜像 bootstrap 超级用户 `zhiyi`；`POSTGRES_ADMIN_*` 不作为 Compose 环境项（该镜像不支持独立 admin 初始化），仅作为 Settings 中的连接参数供测试工具使用。
+- 测试清理白名单：`zhiyi_test_{32位小写hex}` 数据库、`zhiyi-test-{32位小写hex}` bucket/索引前缀、`zhiyi-test` project；不匹配时在任何删除前拒绝。

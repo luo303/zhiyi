@@ -4,7 +4,7 @@
 
 知忆以高校学生自己上传的课程资料为事实边界，将分散的课件、大纲、实验指导、习题和笔记统一解析与索引，提供带可验证引用的课程问答，并把学习偏好、疑问和复习反馈沉淀为可查看、可纠正、可遗忘的长期记忆。
 
-> **当前状态：设计阶段。** 仓库目前只有设计规格，没有应用代码、可启动服务或实测效果。本 README 中的架构与流程均为拟实施方案，不代表功能已经实现。
+> **当前状态：T00/T01 已完成。** 已提供可在开发环境运行的 FastAPI 骨架、共享 API 契约、独立 PG/ES/MinIO Compose、依赖健康探测和 Alembic 初始迁移；认证、课程 CRUD、上传、检索、问答、记忆和复习仍未实现。下文的业务流程仍是设计目标。
 
 ## 设计目标
 
@@ -32,7 +32,7 @@
 
 - [技术方案审核包](docs/superpowers/specs/REVIEW.md)（架构负责人审核入口）
 - [技术规格总索引](docs/superpowers/specs/README.md)（按架构、平台、核心功能、学习体验、评测分类）
-- [团队实施计划入口](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)（待审核的文件级计划，尚未执行）
+- [团队实施计划入口](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)（已批准；T00/T01 已交付，后续任务按计划执行）
 - [系统总体设计](docs/superpowers/specs/00-overview/system-design.md)
 - [团队交付与功能拆分](docs/superpowers/specs/00-overview/team-delivery-design.md)
 - [F00 共享工程与 API 契约](docs/superpowers/specs/10-platform/f00-shared-contracts-design.md)
@@ -55,9 +55,9 @@
 
 不采用首期微服务、Kafka、Redis 或独立向量数据库。PostgreSQL 是业务事实源，ES 索引可以重建，模型不直接操作数据库或执行前端代码。
 
-## 本机 Docker 镜像约束
+## Docker 镜像约束
 
-已确认本机存在以下镜像，实施时复用，不拉取其他版本：
+开发环境使用以下固定镜像，不拉取其他版本：
 
 ```text
 mindos-elasticsearch:8.15.3
@@ -66,15 +66,94 @@ pgsty/minio:RELEASE.2026-08-04T00-00-00Z
 docker.elastic.co/kibana/kibana:8.15.3   # 可选检索调试
 ```
 
-计划使用 `zhiyi-*` 独立容器、网络、数据卷和端口（默认 19200、15432、19000、19001），避免影响已有 `mindos-*` 服务。具体 Compose 文件尚未创建，定制 ES 的认证、中文分析与向量 API 仍需在基础设施任务中实测。
+已实测使用 `zhiyi-*` 独立容器、网络、数据卷和端口（默认 19200、15432、19000、19001），不影响已有 `mindos-*` 服务。ES 已实测认证、1024 维向量、bulk、alias 和 kNN；中文分析能力仍未运行。
 
 ## 启动与开发
 
-当前没有 Compose 文件、应用依赖或源码，因此**尚无可启动命令**。后续明确区分两种运行方式：
+### 前置要求
+
+团队成员准备 Python 3.12、[`uv`](https://docs.astral.sh/uv/)、Docker 与 Docker Compose，并确保上述固定镜像已可用。所有命令均从仓库根目录执行，不依赖个人目录或特定操作系统路径。
+
+### 首次准备
+
+仅在首次获取项目或依赖变更后执行安装：
+
+```bash
+uv venv .venv --seed
+uv pip sync --python .venv/bin/python requirements/base.txt
+```
+
+准备开发环境配置：
+
+```bash
+cp .env.example .env
+```
+
+编辑 `.env`，填写独立随机密钥、PostgreSQL、Elasticsearch 和 MinIO 凭据。开发环境的管理员账号和密码应与 PostgreSQL 初始账号一致。`.env` 已被 Git 忽略，不得提交。已有数据卷不会因修改 `.env` 自动更新凭据；凭据变更需按数据库、ES、MinIO 的账号管理流程同步处理，不能用删除数据卷代替。
+
+### 启动开发环境
+
+先启动基础设施并确认健康，再执行迁移，最后启动 API：
+
+```bash
+# 启动 PostgreSQL、Elasticsearch、MinIO。
+docker compose -p zhiyi-dev \
+  -f deploy/compose.infra.yml --env-file .env up -d
+
+# 查看状态；三个服务应显示 healthy。
+docker compose -p zhiyi-dev \
+  -f deploy/compose.infra.yml --env-file .env ps
+
+# 首次启动及数据库结构变更后执行迁移。
+.venv/bin/python -m alembic -c migrations/alembic.ini upgrade head
+
+# 启动 FastAPI，支持热重载。
+.venv/bin/python -m uvicorn app.main:app --app-dir backend --reload
+```
+
+另开终端验证：
+
+```bash
+curl --fail http://127.0.0.1:8000/health/ready
+```
+
+返回 `"status":"ready"` 且三个依赖均为 `ok` 才算启动成功。日常重启通常只需要启动基础设施和 API；无需重复创建虚拟环境、安装依赖或执行迁移。
+
+### 停止开发环境
+
+在 API 终端按 `Ctrl+C`，然后停止基础设施：
+
+```bash
+docker compose -p zhiyi-dev \
+  -f deploy/compose.infra.yml --env-file .env stop
+```
+
+该命令保留数据卷；不要在日常启动或停止时添加 `--volumes`。
+
+### 测试与依赖锁定
+
+```bash
+# 单元与契约测试，不访问真实基础设施。
+.venv/bin/python -m pytest -q
+.venv/bin/python scripts/check_contracts.py
+
+# 基础设施健康且迁移完成后，运行包含真实依赖的完整测试。
+ZHIYI_INTEGRATION=1 .venv/bin/python -m pytest -q
+
+# 依赖变更后更新带哈希的锁文件。
+uv pip compile --python .venv/bin/python --generate-hashes \
+  requirements/base.in -o requirements/base.txt
+```
+
+当前 `/health/live` 不访问依赖；`/health/ready` 并行探测 PG/ES/MinIO，成功返回分项状态，任一失败返回安全 503。`/_test/*` 仅存在于 `APP_ENV=test`，不属于公开 API。前端、Worker、完整部署、索引恢复与离线评测仍为 `NOT_RUN`。
+
+当前 `/health/live` 不访问依赖；`/health/ready` 并行探测 PG/ES/MinIO，成功返回分项状态，任一失败返回安全 503。`/_test/*` 仅存在于 `APP_ENV=test`，不属于公开 API。测试默认跳过真实基础设施；仅在 Compose 已启动且开发环境 `.env` 完整时，设置 `ZHIYI_INTEGRATION=1` 运行集成测试。前端、Worker、完整部署、索引恢复与离线评测仍为 `NOT_RUN`。
+
+后续明确区分两种运行方式：
 
 | 模式 | 基础设施 | 前后端与 Worker | 目的 |
 | --- | --- | --- | --- |
-| 日常开发 | Docker 启动 PostgreSQL、ES、MinIO | 直接在本机运行 FastAPI、Worker、Vite，支持热更新和断点 | 修改代码无需重建容器 |
+| 日常开发 | Docker 启动 PostgreSQL、ES、MinIO | 直接在开发环境运行 FastAPI、Worker、Vite，支持热更新和断点 | 修改代码无需重建容器 |
 | 部署/完整验收 | Docker Compose | 项目 Dockerfile 构建的前后端与 Worker 镜像统一编排 | 验证完整可部署系统 |
 
 计划分别提供基础设施 Compose 与完整部署 Compose，复用相同锁定基础设施镜像；部署时构建项目自身镜像，不拉取其他版本基础设施镜像。
@@ -115,15 +194,15 @@ git switch -c feature/<short-name>
 git push -u origin feature/<short-name>
 ```
 
-随后由开发者本人在 GitHub 创建 PR，经远程分支保护和检查后合并到 `main`。当前已配置 `origin` 和远程 `main`；本次设计分支需审核通过后再推送，功能开发尚未开始。
+随后由开发者本人在 GitHub 创建 PR，经远程分支保护和检查后合并到 `main`。当前已配置 `origin` 和远程 `main`；T00/T01 均在独立功能分支开发，由开发者创建 PR。
 
-本仓库提供 `.githooks/pre-push`，阻止推送本地 `main`。克隆后执行以下命令启用：
+本仓库提供 `.githooks/pre-push`，阻止直接推送 `main`。克隆后执行以下命令启用：
 
 ```bash
 git config core.hooksPath .githooks
 ```
 
-该 hook 是本地防误操作措施，不替代 GitHub 的 `main` 分支保护、PR 审查和必需状态检查。它也不能替代开发者遵守“功能提交只在功能分支”的规则。
+该 hook 是开发环境保护措施，不替代 GitHub 的 `main` 分支保护、PR 审查和必需状态检查。它也不能替代开发者遵守“功能提交只在功能分支”的规则。
 
 ## 隐私与安全边界
 
@@ -137,8 +216,8 @@ git config core.hooksPath .githooks
 - 资料分为三个独立集合：六份 PPTX 属于“软件测试”（第一门评测课程候选）；`课件(1).pdf` 按用户说明属于“软件项目管理”；两份 Markdown 属于“EasyV 工程架构笔记”。不得跨集合混用证据。
 - 已实现首轮只读盘点，但 PDF 文本、图片/公式、表格和演讲者备注仍需成熟解析库核验；尚未生成或审核评测题，也没有任何真实课程评测分数。
 - 学生真实提问与已有错题仍待补充；实现者根据真实课件设计评测集、必要证据和评分 Rubric，交用户审核后才锁定数据集。
-- Embedding 使用 SiliconFlow `BAAI/bge-m3`、1024 维；`.env.example` 已提供无密钥的模型配置模板，实际密钥由用户在本地 `.env` 填写。模板存在不代表配置加载器或模型连接已经实现。
+- Embedding 使用 SiliconFlow `BAAI/bge-m3`、1024 维；`.env.example` 已提供无密钥的模型配置模板，实际密钥由用户在开发环境 `.env` 填写。T00 已实现配置读取，模型连接仍为 `NOT_RUN`。
 - 生成模型采用用户 BYOK，前端配置页填写兼容接口、模型名和密钥；后端加密保存且不回显，浏览器不直接调用模型。
 - 当前首期范围为个人私有课程、无教师端、无 OCR，支持 DOCX/PPTX/PDF/Markdown。
 - 通用知识辅助默认关闭，开启后与课程引用回答明确分区；课程事实、复习卡仍只能来自课程资料。
-- F00–F14 功能技术与实现方案已于 2026-12-23 审核通过，设计分支已推送；文件级实施计划单独审核，批准后才分功能分支开发。
+- F00–F14 功能技术与文件级实施计划已于 2026-12-23 审核通过；T00/T01 已按独立分支交付。当前不提供课程上传、检索、问答、记忆或复习功能。

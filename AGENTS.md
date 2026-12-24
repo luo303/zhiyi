@@ -2,7 +2,7 @@
 
 ## 1. 当前阶段
 
-本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实现方案已形成待审核稿，尚未开始功能开发，未创建应用代码、数据库或 Docker 服务。
+本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实施计划已于 2026-12-23 审核通过。T00/T01 已在独立分支完成实测；认证、课程 CRUD、Worker 和其余业务功能仍未实现。
 
 实现任何功能前：
 
@@ -27,13 +27,13 @@
 
 - 后端 Python/FastAPI，前端 React/TypeScript；模块化单体 API + 独立 Worker，不做首期微服务拆分。
 - PostgreSQL 是业务事实源；ES 同时负责 BM25 和向量检索；MinIO 保存原文。
-- 复用本机镜像：
+- 开发环境复用以下固定镜像：
   - `mindos-elasticsearch:8.15.3`
   - `pgvector/pgvector:pg16`
   - `pgsty/minio:RELEASE.2026-08-04T00-00-00Z`
   - 可选 `docker.elastic.co/kibana/kibana:8.15.3`
 - Compose 对以上镜像使用 `pull_policy: never`，不自行替换、升级或拉取其他版本。知忆使用独立容器、网络、卷和主机端口，绝不修改/停止已有 `mindos-*` 服务或复用其数据。
-- **开发模式只用 Docker 启动基础设施**；FastAPI、Worker 和前端在本机运行，支持热更新/断点，不能要求每次改代码重建应用容器。
+- **开发模式只用 Docker 启动基础设施**；FastAPI、Worker 和前端在开发环境运行，支持热更新/断点，不能要求每次改代码重建应用容器。
 - **部署模式才用 Docker Compose 统一管理前后端、Worker 与基础设施**。项目自身 Dockerfile 构建镜像与基础设施版本锁定是两回事；完整部署模式仍需验收。
 - 任务队列使用 PostgreSQL 租约机制；首期不新增 Kafka、Redis 或额外向量数据库。
 - Embedding 与生成模型供应商职责已确定；生成模型具体型号由用户 BYOK 配置，不在业务代码写死。
@@ -85,22 +85,47 @@
 - 每个功能先创建并切换到独立功能分支；在本分支开发、运行对应测试、检查 diff 后提交。禁止直接在 `main` 开发或提交功能改动。
 - 功能分支验证完成后推送该分支到远程，由开发者本人在 GitHub 创建 PR 并合并到 `main`；助手不代替开发者创建 PR、合并或直接推送 `main`，除非用户另行明确授权。
 - 提交前检查 diff 和暂存文件，确保不包含秘密、临时文件或他人未授权改动。
-- 仓库 `.githooks/pre-push` 阻止本地 `main` 被推送；克隆后执行 `git config core.hooksPath .githooks` 启用。该本地保护不能替代 GitHub 的 `main` 分支保护、PR 审查和状态检查规则。
+- 仓库 `.githooks/pre-push` 阻止直接推送 `main`；克隆后执行 `git config core.hooksPath .githooks` 启用。该开发环境保护不能替代 GitHub 的 `main` 分支保护、PR 审查和状态检查规则。
 - 提交信息使用简洁祈使句，例如 `docs: define core RAG architecture`；保持工作树变更可追溯。
 
 ## 8. 开发命令
 
-尚无应用代码与依赖，当前没有可运行的开发、测试或评测命令。实施基础设施后必须在本节补充经过实际验证的命令，包括：
+团队开发环境要求 Python 3.12、`uv`、Docker 和 Docker Compose；所有命令从仓库根目录执行，README 是完整启动流程的入口。
 
-```text
-docker compose ...       # 开发：仅启动知忆基础设施
-本机虚拟环境 ...          # 后端 / Worker 热重载与测试
-本机 Node 环境 ...        # 前端开发、测试与构建
-docker compose ...       # 部署：完整项目，包括应用与 Worker
-后端迁移 / 测试 / 代码检查
-前端安装 / 开发 / 测试 / 构建
-索引重建与失败任务恢复
-离线评测与报告生成
+```bash
+# 首次准备或依赖变更后安装带哈希锁定的依赖。
+uv venv .venv --seed
+uv pip sync --python .venv/bin/python requirements/base.txt
+
+# 首次启动或数据库结构变更后，在基础设施健康时执行迁移。
+.venv/bin/python -m alembic -c migrations/alembic.ini upgrade head
+
+# 日常启动基础设施和 API；先确认三个基础设施服务 healthy。
+docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env up -d
+docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env ps
+.venv/bin/python -m uvicorn app.main:app --app-dir backend --reload
+
+# 停止基础设施，保留数据卷；API 在终端使用 Ctrl+C 停止。
+docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env stop
+
+# 单元与契约测试、OpenAPI 检查。
+.venv/bin/python -m pytest -q
+.venv/bin/python scripts/check_contracts.py
+
+# 基础设施健康和迁移完成后运行完整测试。
+ZHIYI_INTEGRATION=1 .venv/bin/python -m pytest -q
+
+# 仅契约变更时生成并检查冻结 OpenAPI。
+.venv/bin/python scripts/check_contracts.py --write
+.venv/bin/python scripts/check_contracts.py
+
+# 基础设施能力探测，不输出连接串或密钥。
+.venv/bin/python deploy/scripts/inspect_images.py
+.venv/bin/python deploy/scripts/probe_infrastructure.py
+
+# 锁定变更后的依赖，锁文件包含包哈希。
+uv pip compile --python .venv/bin/python --generate-hashes \
+  requirements/base.in -o requirements/base.txt
 ```
 
-不得将本节计划中的占位命令描述成已验证命令。
+Worker、前端、完整部署、索引恢复与离线评测仍为 `NOT_RUN`，不能作为已可用功能或已验证命令引用。
