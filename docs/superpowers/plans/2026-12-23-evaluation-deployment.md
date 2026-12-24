@@ -177,7 +177,7 @@ git commit -m "feat: add calibrated learning quality evaluations"
 - Modify: `README.md`、`AGENTS.md`、`docs/superpowers/specs/10-platform/f01-f14-infrastructure-deployment-design.md`
 
 **Interfaces:**
-- Consumes: T00–T12 已集成本机开发功能与真实命令。
+- Consumes: T00–T12 已集成的开发功能与验证命令。
 - Produces: `docker compose -f deploy/compose.yaml ...` 完整部署；一次性 migration job；API/Worker/Web 独立进程；Web `/api`/SSE 代理；部署 smoke 与最终验收报告。
 
 - [ ] **Step 1: 写部署静态/安全失败测试**

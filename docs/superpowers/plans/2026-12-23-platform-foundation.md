@@ -14,7 +14,7 @@
 
 - 本计划只实现平台、身份课程与 Worker；不实现上传、检索、问答、真实模型调用或前端业务页面。
 - 所有基础设施镜像精确使用已批准规格的标签和 `pull_policy: never`；不得操作 `mindos-*` 服务、卷或数据。
-- 开发只启动 Docker 基础设施；后端/Worker 在本机虚拟环境运行，支持热更新/断点。
+- 开发只启动 Docker 基础设施；后端/Worker 在开发环境的 Python 虚拟环境运行，支持热更新/断点。
 - 所有时间存 `timestamptz` 并输出 RFC3339 UTC；ID 为 UUID，JSON 字段为 `snake_case`。
 - 统一错误 `{code,message,details?,request_id}`；请求模型默认拒绝额外字段。
 - 所有课程子资源经服务端 `CourseContext`；非本人资源返回 404。
@@ -72,7 +72,7 @@ backend/tests/{unit,integration,contract}/
 - Consumes: 已批准 F00 的路径、错误、分页和配置约束。
 - Produces: `Settings` 只读配置；`ApiError(code: str, message: str, status: int, details: dict | None = None)`；`CursorPage[T]`；`AuthenticatedUser(user_id: UUID, session_id: UUID, csrf_verified: bool)`；`CourseContext(owner_id: UUID, course_id: UUID, embedding_profile: str)`；`DocumentContext(owner_id: UUID, course_id: UUID, document_id: UUID, document_version_id: UUID)`；`new_request_id() -> UUID`；`utc_now() -> datetime`；`encode_cursor(sort_values: list[Scalar], id: UUID, filters_fingerprint: str, secret: bytes) -> str`；`decode_cursor(cursor: str, expected_fingerprint: str, secret: bytes) -> CursorPayload`。
 
-- [ ] **Step 1: 检查本机工具并记录可复现安装方式**
+- [ ] **Step 1: 检查开发环境工具并记录可复现安装方式**
 
 运行 `python3 --version && python3 -m venv --help && docker --version && docker compose version`。确认 Python 3.12；选择轻量锁定工具（优先 `pip-tools` 的 `pip-compile --generate-hashes`，不引入大型框架），在 `pyproject.toml` 写直接依赖及用途注释。FastAPI/Pydantic/SQLAlchemy/Alembic/psycopg/pytest/httpx/argon2-cffi/cryptography/elasticsearch/minio 只安装实际任务需要的部分；版本在生成锁文件时确定。
 
@@ -123,11 +123,11 @@ git commit -m "feat: establish shared application contracts"
 
 - [ ] **Step 1: 只读探测镜像并写基础设施失败测试**
 
-运行 `docker image inspect` 仅针对四个批准镜像，记录 entrypoint/cmd/env/volume 到本地验证记录，不启动/停止既有容器。`test_infrastructure` 断言 Compose 中 PG/ES/MinIO 精确镜像、`pull_policy: never`、独立容器/网络/卷/端口，且无 `mindos-` 服务或卷。`test_test_resource_guard` 对错误 project、`mindos` 数据库/Bucket/索引前缀、run ID 不符全部拒绝，且 adapter spy 证明零删除调用。
+运行 `docker image inspect` 仅针对四个批准镜像，记录 entrypoint/cmd/env/volume 到开发环境验证记录，不启动/停止既有容器。`test_infrastructure` 断言 Compose 中 PG/ES/MinIO 精确镜像、`pull_policy: never`、独立容器/网络/卷/端口，且无 `mindos-` 服务或卷。`test_test_resource_guard` 对错误 project、`mindos` 数据库/Bucket/索引前缀、run ID 不符全部拒绝，且 adapter spy 证明零删除调用。
 
 - [ ] **Step 2: 运行静态测试并编写 Compose**
 
-先运行 `.venv/bin/python -m pytest backend/tests/integration/test_test_resource_guard.py -q`，确认失败。实现 Compose：`zhiyi-dev`、PG `15432`、ES `19200`、MinIO `19000/19001`，秘密经未提交 `.env` 注入，端口由 `ZHIYI_*_PORT` 读取。执行 `docker compose -f deploy/compose.infra.yml --env-file .env config` 校验输出无明文秘密；未配置本地秘密时保持 `NOT_RUN`，不得擅自生成/覆盖用户 `.env`。
+先运行 `.venv/bin/python -m pytest backend/tests/integration/test_test_resource_guard.py -q`，确认失败。实现 Compose：`zhiyi-dev`、PG `15432`、ES `19200`、MinIO `19000/19001`，秘密经未提交 `.env` 注入，端口由 `ZHIYI_*_PORT` 读取。执行 `docker compose -f deploy/compose.infra.yml --env-file .env config` 校验输出无明文秘密；开发环境秘密未配置时保持 `NOT_RUN`，不得擅自生成或覆盖用户 `.env`。
 
 - [ ] **Step 3: 启动并实测仅属于知忆的基础设施**
 
@@ -231,7 +231,7 @@ claim 使用短事务 `FOR UPDATE SKIP LOCKED`，默认租约 60 秒、心跳 20
 
 - [ ] **Step 6: 更新 Worker 命令并提交**
 
-README/AGENTS 记录实际执行的本机 `.venv/bin/python -m app.worker`（工作目录/PYTHONPATH 以项目配置为准）和测试命令，不声称文档 handler 已实现。
+README/AGENTS 记录实际执行的开发环境 `.venv/bin/python -m app.worker`（工作目录/PYTHONPATH 以项目配置为准）和测试命令，不声称文档 handler 已实现。
 
 ```bash
 git add backend migrations README.md AGENTS.md

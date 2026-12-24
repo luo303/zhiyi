@@ -142,7 +142,7 @@ DocumentContext   = { owner_id, course_id, document_id, document_version_id }
 | 任务 | 资源 ID、配置指纹、幂等键 | PG；绝不放明文凭据 |
 
 - `.env.example` 仅描述已实现的变量，不添加未使用配置充数。
-- 本地开发测试使用独立数据库/Bucket/索引前缀；禁止指定或清理 `mindos-*` 资源。
+- 开发环境测试使用独立数据库/Bucket/索引前缀；禁止指定或清理 `mindos-*` 资源。
 - 日志过滤器处理 `authorization`、`api_key`、`token`、`secret`、`password`、cookie、URL userinfo/query 等字段；完整模型提示和回答默认不记录。
 
 ## 10. 测试与任务验收
@@ -159,10 +159,10 @@ DocumentContext   = { owner_id, course_id, document_id, document_version_id }
 
 ### 10.2 F00 完成条件
 
-1. 项目依赖与本机开发命令经真实运行验证，并写入 README/AGENTS。
+1. 项目依赖与开发环境命令经真实运行验证，并写入 README/AGENTS。
 2. 设置加载、统一错误、分页、ID/时间、日志脱敏、认证上下文有程序测试。
 3. OpenAPI 与 UI Schema 的生成/校验入口可被各功能复用。
 4. PG 迁移、Worker handler 注册、模型适配器桩有最小可测试样例。
 5. 不调用真实模型，不创建应用数据，不把样例桩标为已验证模型能力。
 
-精确依赖版本和命令由实施任务实际验证后填写。T00 已实际运行 29 个单元/契约测试并全部通过，OpenAPI drift 检查通过，真实本机 Uvicorn 的 liveness 返回 200、占位 readiness 返回 503。PG 迁移、Worker 注册、模型适配器桩和前端测试仍为 `NOT_RUN`，由对应后续任务完成。
+精确依赖版本和命令由实施任务实际验证后填写。T00 已实际运行 29 个单元/契约测试并全部通过，OpenAPI drift 检查通过；开发环境 Uvicorn 的 liveness 返回 200、占位 readiness 返回 503。PG 迁移、Worker 注册、模型适配器桩和前端测试仍为 `NOT_RUN`，由对应后续任务完成。

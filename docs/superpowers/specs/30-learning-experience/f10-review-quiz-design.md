@@ -95,7 +95,7 @@ schedule_review(previous: ScheduleSnapshot,
 - 新卡创建默认 schedule，参数和库版本随 schedule 保存。
 - 概念/填空先作答再翻转，由用户自评 AGAIN/HARD/GOOD/EASY；不伪装客观正误。
 - 单选服务端先判 `response_correct`，学生再选熟悉度；FSRS 只使用 rating，不叠加隐藏转换。
-- UTC 比较到期，界面本地时区显示；跨日使用 UTC 日期计算规则并记录。
+- UTC 比较到期，界面按用户时区显示；跨日使用 UTC 日期计算规则并记录。
 - 不做少数据个性化参数训练，初版固定默认参数并做模拟。
 
 ## 6. 提交事务

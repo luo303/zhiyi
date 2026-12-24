@@ -266,7 +266,7 @@ git commit -m "feat: publish gated document index versions"
 
 - [ ] **Step 3: 写并运行四格式端到端与故障矩阵**
 
-真实 API 上传 + 本机 Worker + 测试 Embedding/ES/MinIO 分别完成 DOCX/PPTX/PDF/Markdown：QUEUED→…→ACTIVE，文本/定位/清单符合 fixture。覆盖重复上传、Worker 中断、批失败、bulk 部分失败、alias/DB 崩溃、替换、删除和跨课程隔离；每个失败版本不可检索。再对软件测试 PPTX、项目管理 PDF、EasyV Markdown 使用各自独立课程，断言无跨集合 chunk/alias/filter；真实 Embedding 若未批准，使用测试向量并明确质量指标 `NOT_RUN`。
+真实 API 上传 + 开发环境 Worker + 测试 Embedding/ES/MinIO 分别完成 DOCX/PPTX/PDF/Markdown：QUEUED→…→ACTIVE，文本/定位/清单符合 fixture。覆盖重复上传、Worker 中断、批失败、bulk 部分失败、alias/DB 崩溃、替换、删除和跨课程隔离；每个失败版本不可检索。再对软件测试 PPTX、项目管理 PDF、EasyV Markdown 使用各自独立课程，断言无跨集合 chunk/alias/filter；真实 Embedding 若未批准，使用测试向量并明确质量指标 `NOT_RUN`。
 
 - [ ] **Step 4: 运行阶段完整验证并更新文档**
 
