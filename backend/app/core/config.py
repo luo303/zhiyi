@@ -1,5 +1,6 @@
 from functools import lru_cache
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -26,6 +27,11 @@ class Settings(BaseSettings):
     app_env: Literal["development", "test", "production"] = "development"
     app_host: str = "127.0.0.1"
     app_port: int = Field(default=8000, ge=1, le=65535)
+    session_days: int = Field(default=7, ge=1, le=30)
+    auth_origins: tuple[str, ...] = (
+        "http://localhost:5173", "http://127.0.0.1:5173",
+        "http://localhost:8000", "http://127.0.0.1:8000",
+    )
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     zhi_yi_pg_port: int = Field(
@@ -111,6 +117,15 @@ class Settings(BaseSettings):
     def validate_required_keys(self) -> "Settings":
         if self.app_env != "test" and self.model_credential_master_key is None:
             raise ConfigurationError("MODEL_CREDENTIAL_MASTER_KEY must be configured.")
+        if not self.auth_origins:
+            raise ConfigurationError("AUTH_ORIGINS is required.")
+        for origin in self.auth_origins:
+            url = urlsplit(origin)
+            if self.app_env == "production" and url.scheme != "https":
+                raise ConfigurationError("Production AUTH_ORIGINS requires HTTPS.")
+            if (url.scheme not in {"https", "http"} or not url.hostname or url.username is not None
+                    or "*" in origin or origin != f"{url.scheme}://{url.netloc}"):
+                raise ConfigurationError("Invalid AUTH_ORIGINS.")
         return self
 
 

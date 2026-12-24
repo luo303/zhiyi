@@ -1,6 +1,6 @@
 # F02/F03 认证、课程与学习设置技术方案
 
-- 状态：已批准待开发（2026-12-23）；尚未实现
+- 状态：T02 后端已验证（2026-12-24），前端页面与后续业务集成未实现
 - 日期：2026-12-23
 - 前置：F00、F01
 - 责任：身份与课程功能负责人
@@ -115,7 +115,21 @@ version INTEGER DEFAULT 1, created_at, updated_at, archived_at NULL
 ## 8. 验收
 
 1. 注册/登录/退出/过期/撤销/禁用、Cookie 属性与 CSRF 全链路测试。
-2. 密码、token、CSRF 不明文入库、不进入日志和响应。
+2. 密码、token、CSRF 不明文入库、不进入日志。仅 Set-Cookie 交付随机令牌，仅本人 GET /auth/session 的 no-store 响应体返回 CSRF，其他响应体不含秘密。
 3. 跨用户/跨课程权限矩阵全部通过，不能通过 body 修改 owner。
 4. 课程归档/恢复与版本冲突行为正确，活动别名只能服务端生成。
 5. 记忆开关和回答模式在下一请求生效；没有模型配置时非生成功能仍可用。
+
+## 9. T02 接口细化与分阶段验收
+
+- 随机 CSRF 无法从哈希还原。使用第二个同属性 HttpOnly Cookie 保存浏览器端原值，查询会话时先与数据库哈希核对，避免 GET 轮换令牌导致多标签页失效。写操作验证请求头与当前会话哈希。注册和登录仅返回用户与过期时间。
+- 部署通过 AUTH_ORIGINS 配置确切来源，生产环境仅支持 HTTPS，优先校验 Origin，缺失才解析 Referer。开发采用同源或前端代理。认证与课程 JSON 上限 32 KiB。登录和注册共享单进程每分钟 IP 60 次、规范化邮箱 10 次的额度，多进程部署前需共享限流。
+- POST /courses 要求 Idempotency-Key，保存首次课程响应快照以便修改后重放。按创建时间、UUID 倒序，include_archived 默认 false。PATCH 传 version 或带引号的 If-Match，DELETE 传 If-Match 与 confirm=true，归档后 PATCH restore=true 恢复。记忆设置与课程共用并发版本，开关变化另递增 memory_settings_version。
+- T04 前无法证明非空模型配置的归属，统一 404。T05/T06 前无活动文档可复核，恢复只改变归档状态，接入文档时必须增加活动版本与索引核验。统计、下游上传与问答接口按对应任务接入，本阶段验证统一课程入口拒绝归档课程。
+
+## 10. T02 后端验收记录
+
+- 迁移 `0002_idempotency_records` 追加幂等表，保留 0001。首次创建课程、记录结果和提交同属一个事务，注入结果写入失败后两表均无残留，原键重试成功。
+- 按 README 运行默认测试得到 75 passed、13 skipped，开启 `ZHIYI_INTEGRATION=1` 后 88 passed。OpenAPI 一致性检查通过，`/health/ready` 返回 200。数据库使用 PostgreSQL 16.16，依赖探测覆盖 Elasticsearch 8.15.3 和 MinIO。未验证定制 ES 插件行为。
+- `backend/tests/integration/test_auth_sessions.py` 覆盖并发注册、会话轮换、撤销、过期与禁用。`test_course_ownership.py` 覆盖跨用户权限、归档恢复、游标、设置和版本冲突。`test_idempotency.py` 覆盖并发重放、用户隔离与事务回滚。
+- 仅使用合成测试输入。真实模型调用、浏览器端交互、文档索引恢复和跨模块权限矩阵尚未运行。

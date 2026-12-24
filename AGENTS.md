@@ -2,7 +2,7 @@
 
 ## 1. 当前阶段
 
-本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实施计划已于 2026-12-23 审核通过。T00/T01 已在独立分支完成实测；认证、课程 CRUD、Worker 和其余业务功能仍未实现。
+本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实施计划已于 2026-12-23 审核通过。T00–T02 已在独立分支完成后端实测，包含认证、个人课程和学习设置。Worker、前端页面和后续业务功能尚未实现。
 
 实现任何功能前：
 
@@ -124,7 +124,7 @@ ZHIYI_INTEGRATION=1 .venv/bin/python -m pytest -q
 .venv/bin/python deploy/scripts/probe_infrastructure.py
 
 # 锁定变更后的依赖，锁文件包含包哈希。
-uv pip compile --python .venv/bin/python --generate-hashes \
+uv pip compile --python .venv/bin/python --universal --generate-hashes \
   requirements/base.in -o requirements/base.txt
 ```
 
