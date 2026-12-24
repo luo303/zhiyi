@@ -4,7 +4,7 @@
 
 知忆以高校学生自己上传的课程资料为事实边界，将分散的课件、大纲、实验指导、习题和笔记统一解析与索引，提供带可验证引用的课程问答，并把学习偏好、疑问和复习反馈沉淀为可查看、可纠正、可遗忘的长期记忆。
 
-> **当前状态：设计阶段。** 仓库目前只有设计规格，没有应用代码、可启动服务或实测效果。本 README 中的架构与流程均为拟实施方案，不代表功能已经实现。
+> **当前状态：T00 应用骨架与共享契约。** 已提供可本机运行的 FastAPI 骨架、配置加载、统一错误、HMAC 游标、日志脱敏和冻结 OpenAPI；基础设施、真实依赖健康探测、数据库迁移、认证及全部课程业务尚未实现。下文的架构与业务流程仍是设计目标。
 
 ## 设计目标
 
@@ -32,7 +32,7 @@
 
 - [技术方案审核包](docs/superpowers/specs/REVIEW.md)（架构负责人审核入口）
 - [技术规格总索引](docs/superpowers/specs/README.md)（按架构、平台、核心功能、学习体验、评测分类）
-- [团队实施计划入口](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)（待审核的文件级计划，尚未执行）
+- [团队实施计划入口](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)（已批准；当前执行 T00，后续任务按计划交付）
 - [系统总体设计](docs/superpowers/specs/00-overview/system-design.md)
 - [团队交付与功能拆分](docs/superpowers/specs/00-overview/team-delivery-design.md)
 - [F00 共享工程与 API 契约](docs/superpowers/specs/10-platform/f00-shared-contracts-design.md)
@@ -70,7 +70,31 @@ docker.elastic.co/kibana/kibana:8.15.3   # 可选检索调试
 
 ## 启动与开发
 
-当前没有 Compose 文件、应用依赖或源码，因此**尚无可启动命令**。后续明确区分两种运行方式：
+当前已实现本机 API 骨架，不需要 Docker 或真实模型即可运行测试。以下命令在本仓库已用 Python 3.12.3、`uv 0.14.0` 实际验证：
+
+```bash
+# 若本机没有 uv，先参考 https://docs.astral.sh/uv/ 安装用户级工具。
+uv venv --python /usr/bin/python3 .venv --seed
+uv pip sync --python .venv/bin/python requirements/base.txt
+cp .env.example .env
+# 在本地 .env 填入两个彼此不同、至少 32 字符的随机密钥；不要提交 .env。
+.venv/bin/python -m uvicorn app.main:app --app-dir backend --reload
+
+# 完整当前测试、冻结 OpenAPI drift 检查。
+.venv/bin/python -m pytest -q
+.venv/bin/python scripts/check_contracts.py
+```
+
+依赖变更时使用锁文件，而不是直接安装未锁定版本：
+
+```bash
+uv pip compile --python .venv/bin/python --generate-hashes \
+  requirements/base.in -o requirements/base.txt
+```
+
+当前仅 `/health/live` 不访问依赖且返回存活；`/health/ready` 在 T01 接入真实探测前按预期返回 503。`/_test/*` 仅存在于 `APP_ENV=test`，不属于公开 API。前端、Worker、数据库、Compose 和部署命令仍为 `NOT_RUN`。
+
+后续明确区分两种运行方式：
 
 | 模式 | 基础设施 | 前后端与 Worker | 目的 |
 | --- | --- | --- | --- |
@@ -137,8 +161,8 @@ git config core.hooksPath .githooks
 - 资料分为三个独立集合：六份 PPTX 属于“软件测试”（第一门评测课程候选）；`课件(1).pdf` 按用户说明属于“软件项目管理”；两份 Markdown 属于“EasyV 工程架构笔记”。不得跨集合混用证据。
 - 已实现首轮只读盘点，但 PDF 文本、图片/公式、表格和演讲者备注仍需成熟解析库核验；尚未生成或审核评测题，也没有任何真实课程评测分数。
 - 学生真实提问与已有错题仍待补充；实现者根据真实课件设计评测集、必要证据和评分 Rubric，交用户审核后才锁定数据集。
-- Embedding 使用 SiliconFlow `BAAI/bge-m3`、1024 维；`.env.example` 已提供无密钥的模型配置模板，实际密钥由用户在本地 `.env` 填写。模板存在不代表配置加载器或模型连接已经实现。
+- Embedding 使用 SiliconFlow `BAAI/bge-m3`、1024 维；`.env.example` 已提供无密钥的模型配置模板，实际密钥由用户在本地 `.env` 填写。T00 已实现配置读取，模型连接仍为 `NOT_RUN`。
 - 生成模型采用用户 BYOK，前端配置页填写兼容接口、模型名和密钥；后端加密保存且不回显，浏览器不直接调用模型。
 - 当前首期范围为个人私有课程、无教师端、无 OCR，支持 DOCX/PPTX/PDF/Markdown。
 - 通用知识辅助默认关闭，开启后与课程引用回答明确分区；课程事实、复习卡仍只能来自课程资料。
-- F00–F14 功能技术与实现方案已于 2026-12-23 审核通过，设计分支已推送；文件级实施计划单独审核，批准后才分功能分支开发。
+- F00–F14 功能技术与文件级实施计划已于 2026-12-23 审核通过；T00 按 `feature/f00-app-skeleton` 独立开发。当前不提供课程上传、检索、问答、记忆或复习功能。

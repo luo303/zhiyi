@@ -2,7 +2,7 @@
 
 ## 1. 当前阶段
 
-本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实现方案已形成待审核稿，尚未开始功能开发，未创建应用代码、数据库或 Docker 服务。
+本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实施计划已于 2026-12-23 审核通过。T00 应用骨架与共享契约正在 `feature/f00-app-skeleton` 实施；基础设施、数据库迁移和课程业务功能仍未实现。
 
 实现任何功能前：
 
@@ -90,17 +90,26 @@
 
 ## 8. 开发命令
 
-尚无应用代码与依赖，当前没有可运行的开发、测试或评测命令。实施基础设施后必须在本节补充经过实际验证的命令，包括：
+以下命令已在本机 Python 3.12.3、`uv 0.14.0` 环境实际执行；均从仓库根目录运行：
 
-```text
-docker compose ...       # 开发：仅启动知忆基础设施
-本机虚拟环境 ...          # 后端 / Worker 热重载与测试
-本机 Node 环境 ...        # 前端开发、测试与构建
-docker compose ...       # 部署：完整项目，包括应用与 Worker
-后端迁移 / 测试 / 代码检查
-前端安装 / 开发 / 测试 / 构建
-索引重建与失败任务恢复
-离线评测与报告生成
+```bash
+# 创建本机环境并安装带哈希锁定的依赖。
+uv venv --python /usr/bin/python3 .venv --seed
+uv pip sync --python .venv/bin/python requirements/base.txt
+
+# 当前全部单元/契约测试；T00 为 29 个测试。
+.venv/bin/python -m pytest -q
+
+# 生成（仅契约变更时）与检查冻结 OpenAPI。
+.venv/bin/python scripts/check_contracts.py --write
+.venv/bin/python scripts/check_contracts.py
+
+# 本机热重载；需先在 .env 配置两个至少 32 字符的独立秘密。
+.venv/bin/python -m uvicorn app.main:app --app-dir backend --reload
+
+# 锁定变更后的依赖，锁文件包含包哈希。
+uv pip compile --python .venv/bin/python --generate-hashes \
+  requirements/base.in -o requirements/base.txt
 ```
 
-不得将本节计划中的占位命令描述成已验证命令。
+基础设施 Compose、数据库迁移、真实 readiness、Worker、前端、完整部署、索引恢复与离线评测仍为 `NOT_RUN`，不能作为已可用功能或已验证命令引用。
