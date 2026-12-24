@@ -7,13 +7,23 @@ from pydantic import ValidationError
 def test_valid_settings_have_safe_defaults(settings_env: dict[str, str]) -> None:
     from app.core.config import Settings
 
-    settings = Settings()
+    settings = Settings(_env_file=None)
 
     assert settings.app_env == "test"
     assert settings.zhi_yi_pg_port == 15432
     assert settings.zhi_yi_es_port == 19200
     assert settings.zhi_yi_minio_api_port == 19000
     assert settings.allow_private_model_endpoints is False
+    assert settings.embedding_dimensions == 1024
+
+
+def test_documented_environment_values_parse(
+    settings_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.config import Settings
+
+    monkeypatch.setenv("EMBEDDING_DIMENSIONS", "1024")
+    settings = Settings(_env_file=None)
     assert settings.embedding_dimensions == 1024
 
 
@@ -31,7 +41,7 @@ def test_missing_model_master_key_is_safe_configuration_error(
     monkeypatch.setenv("MINIO_SECRET_KEY", "test-only-not-a-real-password")
 
     with pytest.raises(ConfigurationError) as error:
-        Settings()
+        Settings(_env_file=None)
 
     assert "MODEL_CREDENTIAL_MASTER_KEY" in str(error.value)
     assert "input_value" not in str(error.value)

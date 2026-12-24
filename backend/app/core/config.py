@@ -98,7 +98,7 @@ class Settings(BaseSettings):
     embedding_provider: Literal["siliconflow"] = "siliconflow"
     embedding_base_url: str = "https://api.siliconflow.cn/v1"
     embedding_model: Literal["BAAI/bge-m3"] = "BAAI/bge-m3"
-    embedding_dimensions: Literal[1024] = 1024
+    embedding_dimensions: int = Field(default=1024, ge=1024, le=1024)
     allow_private_model_endpoints: bool = False
 
     def __init__(self, /, **values: Any) -> None:
