@@ -1,9 +1,9 @@
 # 长期记忆、复习与智能界面设计
 
-- 状态：设计草案，待用户确认；当前只编写规格，不开发功能
+- 状态：已批准待开发（2026-12-23）；当前只编写规格，不开发功能
 - 日期：2026-12-23
-- 前置阅读：[系统总体设计](2026-12-23-system-design.md)
-- 配套规格：[评测设计](2026-12-23-evaluation-design.md)
+- 前置阅读：[系统总体设计](../00-overview/system-design.md)
+- 配套规格：[评测设计](../40-evaluation/evaluation-design.md)
 
 ## 1. 设计原则
 
@@ -244,7 +244,7 @@ review_logs
 - 回答生成和 UI 块生成有独立 Schema；模型只输出声明的数据，不输出任意 React、HTML、CSS 或事件处理函数。
 - 后端 Pydantic 校验块类型、版本、字段、大小和引用 ID；前端 Zod/等效 Schema 再校验一次。
 - UI 块中的事实性内容与引用使用同一候选证据集合，不能在组件生成阶段引入新课程事实。
-- 小测生成后先由服务端持久化为 `quizzes(id, owner_id, course_id, source_chunk_ids, questions, correct_answers, explanations, status)` 与 `quiz_attempts(id, quiz_id, owner_id, answers, score, feedback, submitted_at)`。下发给浏览器的 `quiz` 块仅含 `quiz_id`、题目、选项和引用，**答案和解释不出现在 SSE、HTML 或客户端初始状态中**。提交答案后由服务端计算结果并返回反馈；重复提交幂等。
+- 小测生成后先由服务端持久化为 `quizzes`、`quiz_questions` 与 `quiz_question_sources`；正确答案和解释仅在服务端实体中保存。下发给浏览器的 `quiz` 块仅含 `quiz_id`，公开 API 返回题目、选项和引用，**答案和解释不出现在 SSE、HTML 或客户端初始状态中**。提交答案后由服务端计算结果并返回反馈；重复提交幂等。字段与判分详见 [F10](f10-review-quiz-design.md)。
 - 智能界面生成失败时保留普通回答和引用，不将整个请求判为失败。
 - 组件 props 不允许包含 URL 自动跳转、脚本、事件代码或不受控原始 HTML；所有文本按纯文本/Markdown 安全渲染。
 

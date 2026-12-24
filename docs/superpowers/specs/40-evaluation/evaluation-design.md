@@ -2,7 +2,7 @@
 
 - 状态：真实课件已纳入版本化目录；协议、评测输入和评分标准待用户确认后执行
 - 日期：2026-12-23
-- 前置阅读：[系统总体设计](2026-12-23-system-design.md)、[学习体验设计](2026-12-23-learning-experience-design.md)
+- 前置阅读：[系统总体设计](../00-overview/system-design.md)、[学习体验设计](../30-learning-experience/learning-experience-design.md)
 
 ## 1. 评测目的
 

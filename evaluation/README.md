@@ -1,6 +1,6 @@
 # 知忆评测入口
 
-完整协议见[评测设计](../docs/superpowers/specs/2026-12-23-evaluation-design.md)。
+完整协议见[评测设计](../docs/superpowers/specs/40-evaluation/evaluation-design.md)。
 
 ## 当前状态
 

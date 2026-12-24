@@ -2,7 +2,7 @@
 
 ## 1. 当前阶段
 
-本项目采用 SDD（Spec-Driven Development，规格驱动开发）。当前只完成设计与头脑风暴，尚未开始功能开发，未创建应用代码、数据库或 Docker 服务。
+本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实现方案已形成待审核稿，尚未开始功能开发，未创建应用代码、数据库或 Docker 服务。
 
 实现任何功能前：
 
@@ -13,12 +13,15 @@
 
 ## 2. 规格索引
 
-- [系统总体设计](docs/superpowers/specs/2026-12-23-system-design.md)：范围、架构、镜像、入库、检索、问答、数据和 API。
-- [长期记忆、复习与智能界面](docs/superpowers/specs/2026-12-23-learning-experience-design.md)：记忆状态、复习调度、组件协议。
-- [评测设计](docs/superpowers/specs/2026-12-23-evaluation-design.md)：数据来源、基线、指标、运行器与报告。
+- [技术规格总索引](docs/superpowers/specs/README.md)：按总架构、平台、核心功能、学习体验、评测分类；实现前先读索引和对应功能 Spec。
+- [系统总体设计](docs/superpowers/specs/00-overview/system-design.md)：范围、架构、镜像、入库、检索、问答、数据和 API。
+- [团队交付设计](docs/superpowers/specs/00-overview/team-delivery-design.md)：功能地图、并行边界、集成阶段和团队交付门。
+- [F00 共享契约](docs/superpowers/specs/10-platform/f00-shared-contracts-design.md)：工程边界、错误、分页、幂等、鉴权和测试分层。
+- [长期记忆、复习与智能界面](docs/superpowers/specs/30-learning-experience/learning-experience-design.md)：记忆状态、复习调度、组件协议。
+- [评测设计](docs/superpowers/specs/40-evaluation/evaluation-design.md)：数据来源、基线、指标、运行器与报告。
 - [README](README.md)：项目现状、启动与使用入口；随真实实现更新。
 
-用户已提供并明确授权本批课件随项目管理，副本在 `evaluation/datasets/*/source-documents/v1/`，桌面原件保留且哈希一致。六份 PPTX 属于“软件测试”第一门评测课程候选；`课件(1).pdf` 按用户说明属于“软件项目管理”；两份 Markdown 属于“EasyV 工程架构笔记”。三个资料集不得混用课程证据，版本化原始资料不等于已审核评测集。其他私人课件、个人对话和密钥仍默认不得提交。学生真实典型问题、评测输入和评分标准仍待设计与用户审核；Embedding 与 BYOK 方向、首期范围已确认，总体设计确认前不开始功能实现。
+用户已提供并明确授权本批课件随项目管理，副本在 `evaluation/datasets/*/source-documents/v1/`，桌面原件保留且哈希一致。六份 PPTX 属于“软件测试”第一门评测课程候选；`课件(1).pdf` 按用户说明属于“软件项目管理”；两份 Markdown 属于“EasyV 工程架构笔记”。三个资料集不得混用课程证据，版本化原始资料不等于已审核评测集。其他私人课件、个人对话和密钥仍默认不得提交。学生真实典型问题、评测输入和评分标准仍待设计与用户审核；Embedding 与 BYOK 方向、首期范围已确认，F00–F14 功能技术方案已于 2026-12-23 经架构负责人审核通过，文件级实施计划批准前不开始功能实现。
 
 ## 3. 不可随意改变的技术边界
 
