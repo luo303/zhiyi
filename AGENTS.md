@@ -2,7 +2,7 @@
 
 ## 1. 当前阶段
 
-本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实施计划已于 2026-12-23 审核通过。T00–T02 已在独立功能分支完成后端实测并合并 `main`，包含认证、个人课程和学习设置。Worker、前端页面和后续业务功能尚未实现。
+本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实施计划已于 2026-12-23 审核通过。T00–T02 已在独立功能分支完成后端实测并合并 `main`，包含认证、个人课程和学习设置。T03（PostgreSQL 持久任务、Outbox 与租约 Worker）已在 `feature/f04-job-queue` 功能分支实现并通过本地集成测试，等待开发者创建 PR 合并。前端页面和后续业务功能尚未实现。
 
 本项目是实训/演示项目，目标是保证常规演示链路可用；生产级解析隔离、备份恢复、监控、最小权限和物理删除不作为首期验收项。
 
@@ -110,6 +110,10 @@ docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env up -d
 docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env ps
 .venv/bin/python -m uvicorn app.main:app --app-dir backend --reload
 
+# 启动独立 Worker（仓库根目录；将 backend 加入模块搜索路径）。
+# Windows 虚拟环境对应路径为 .venv/Scripts/python.exe。
+PYTHONPATH=backend .venv/bin/python -m app.worker
+
 # 停止基础设施，保留数据卷；API 在终端使用 Ctrl+C 停止。
 docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env stop
 
@@ -133,4 +137,4 @@ uv pip compile --python .venv/bin/python --universal --generate-hashes \
   requirements/base.in -o requirements/base.txt
 ```
 
-Worker、前端、完整部署、索引恢复与离线评测仍为 `NOT_RUN`，不能作为已可用功能或已验证命令引用。
+文档解析/记忆/复习等业务 handler、前端、完整部署、索引恢复与离线评测仍为 `NOT_RUN`，不能作为已可用功能或已验证命令引用。

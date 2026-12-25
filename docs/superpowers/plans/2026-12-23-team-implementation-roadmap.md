@@ -1,6 +1,6 @@
 # 知忆团队实施计划入口
 
-- 状态：文件级计划，待用户审核；尚未开始功能开发
+- 状态：文件级计划；T00–T02 已合并，T03 在功能分支实现待合并，其余功能尚未开始
 - 日期：2026-12-23
 - 设计分支（已合并）：`docs/team-implementation-specifications`
 - 实施方法：各计划由执行者使用 `superpowers:subagent-driven-development`（推荐）或 `superpowers:executing-plans` 执行，不在本阶段执行

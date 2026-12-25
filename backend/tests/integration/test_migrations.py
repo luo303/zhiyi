@@ -31,8 +31,18 @@ def test_empty_database_upgrade_constraints_repeat_and_downgrade(
     with engine.connect() as connection:
         tables = set(inspect(connection).get_table_names())
         assert {"users", "auth_sessions", "courses", "alembic_version"} <= tables
+        assert {"job_tasks", "outbox_events"} <= tables
         foreign_keys = inspect(connection).get_foreign_keys("courses")
         assert any(key["referred_table"] == "users" for key in foreign_keys)
+        job_constraints = {
+            constraint["name"]
+            for constraint in inspect(connection).get_unique_constraints("job_tasks")
+        }
+        assert "uq_job_tasks_scope" in job_constraints
+        assert any(
+            key["referred_table"] == "job_tasks"
+            for key in inspect(connection).get_foreign_keys("outbox_events")
+        )
         owner_id = uuid4()
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         connection.execute(

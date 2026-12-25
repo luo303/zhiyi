@@ -9,6 +9,54 @@ from app.core.config import Settings
 
 
 @pytest.fixture
+def migrated_engine(migration_settings: Settings):
+    from alembic import command
+    from alembic.config import Config
+
+    from app.db.session import create_engine as create_app_engine
+
+    engine = create_app_engine(migration_settings)
+    config = Config("migrations/alembic.ini")
+    config.attributes["engine"] = engine
+    command.upgrade(config, "head")
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def job_sessions(migrated_engine):
+    from app.db.session import session_factory
+
+    return session_factory(migrated_engine)
+
+
+@pytest.fixture
+def job_owner_id(migrated_engine):
+    user_id = uuid4()
+    with migrated_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO users (id, email, password_hash) VALUES (:id, :email, :hash)"),
+            {"id": user_id, "email": f"{user_id.hex}@example.test", "hash": "not-a-real-hash"},
+        )
+    return user_id
+
+
+@pytest.fixture
+def job_course_id(migrated_engine, job_owner_id):
+    course_id = uuid4()
+    with migrated_engine.begin() as connection:
+        connection.execute(
+            text("""
+                INSERT INTO courses
+                    (id, owner_id, title, active_index_alias, embedding_profile)
+                VALUES (:id, :owner, 'Worker test course', :alias, 'siliconflow:BAAI/bge-m3:1024')
+            """),
+            {"id": course_id, "owner": job_owner_id, "alias": f"zhiyi-course-{course_id.hex}"},
+        )
+    return course_id
+
+
+@pytest.fixture
 def infrastructure_settings() -> Settings:
     if os.getenv("ZHIYI_INTEGRATION") != "1":
         pytest.skip("Real infrastructure is NOT_RUN; set ZHIYI_INTEGRATION=1 after starting zhiyi-dev.")
