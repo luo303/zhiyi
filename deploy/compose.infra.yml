@@ -24,7 +24,9 @@ services:
       start_period: 5s
 
   elasticsearch:
-    image: mindos-elasticsearch:8.15.3
+    # 团队默认使用官方 8.15.3（registry digest 固定）。本机已有预置镜像时，
+    # 可在 ignored .env 中用 ELASTICSEARCH_IMAGE 覆盖，不把个人镜像名写进文档。
+    image: ${ELASTICSEARCH_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:8.15.3@sha256:01c1732062b4a846c5ca687b0094b89bad0bfed00c6d71626db32fb8f3131a78}
     pull_policy: never
     container_name: zhiyi-elasticsearch
     restart: "no"

@@ -15,7 +15,7 @@
 - 只有 ACTIVE 记忆进入新上下文；课程事实仍只能来自活动 chunk，记忆/摘要/通用补充不是事实引用。
 - capture 与 personalization 独立；关闭/纠正/遗忘必须立即影响下一次实际上下文，旧 Worker 不得重新生效。
 - `REVIEW_NEED` 初版需同主题至少 2 道不同卡错误；`MASTERY` 至少 3 道不同卡正确且跨 2 个复习日；HARD 不作客观正确证据。
-- 复习卡必须有合法 chunk/版本/quote；DRAFT 经用户确认才 ACTIVE；文档删除后 SOURCE_UNAVAILABLE。
+- 复习卡必须有合法 chunk/版本/quote；DRAFT 经用户确认才 ACTIVE；文档删除后 SOURCE_UNAVAILABLE，文档替换后 SOURCE_SUPERSEDED，只停用/重新生成，不做自动迁移。
 - 小测公开 DTO/SSE/HTML/store 不包含 `correct_choice_id` 或 explanation；提交后才返回判分/解释。
 - 写操作使用 CSRF 和 Header `Idempotency-Key`；复习提交锁 schedule，日志+调度+学习事件同一 PG 事务。
 - FSRS 使用锁定维护中 Python 库并依据官方参考向量；不凭记忆手写未验证公式，不做小样本参数训练。
@@ -71,11 +71,11 @@ frontend/tests/{unit,contract,e2e}/
 
 - [ ] **Step 1: 写记忆类型、准入与读取失败测试**
 
-明确偏好/目标可同步生效，闲聊/模型猜测不能成为 ACTIVE；来源事件归属、敏感信息、课程边界和 Schema 均校验。全局表达偏好仅在用户明确声明时跨课程；其他记忆按 owner/course/ACTIVE/主题过滤，关闭 personalization 后结果为空。掌握阈值在 Task 2 与客观复习事件集成，本任务先定义规则输入。运行红测。
+明确偏好/目标可同步生效，闲聊/模型猜测不能成为 ACTIVE；来源事件归属、敏感信息、课程边界和 Schema 均校验。全局表达偏好仅在用户明确声明时跨课程；其他记忆按 owner/course/ACTIVE/主题过滤，关闭 personalization 后结果为空。测试重复事件、同主题多条误解、掌握单条、全局偏好 NULL 唯一和跨课程隔离。掌握阈值在 Task 2 与客观复习事件集成，本任务先定义规则输入。运行红测。
 
 - [ ] **Step 2: 实现学习事件、候选、记忆迁移和服务**
 
-按 F09 字段/状态/来源/版本创建表；当前 `(owner_id,course_id,type,subject_key)` ACTIVE 部分唯一，更新锁主题。模型提炼使用固定任务幂等键 `source_event_id+extractor_profile`，候选只含白名单证据和有限 payload；非法 JSON/配置失效不阻塞回答。消息完成事务只追加事件，不让模型直接写记忆。
+按 F09 字段/状态/来源/版本创建表：`learning_events.dedup_key` 唯一；`memories` 使用稳定 `topic_id + assertion_key`，`MASTERY/REVIEW_NEED` 每主题一条，`MISCONCEPTION/偏好/目标` 按主题+断言唯一，全局记忆用 `NULLS NOT DISTINCT`；更新锁目标主题/断言。模型提炼使用固定任务幂等键 `source_event_id+extractor_profile`，候选只含白名单证据和有限 payload；非法 JSON/配置失效不阻塞回答。消息完成事务只追加事件，不让模型直接写记忆。
 
 - [ ] **Step 3: 写纠正、遗忘和 Worker 竞态失败测试**
 
@@ -116,7 +116,7 @@ git commit -m "feat: manage evidence-based learning memory"
 
 - [ ] **Step 2: 实现卡片、独立来源表和生成校验**
 
-生成只读取 course_answer 和已验证引用，结构化输出检查题答一致、选项唯一正确答案、来源与解释支持；保存 generator 指纹而非密钥。`review_card_sources` 复合约束 card/chunk/version/quote；文档删除 Worker 将卡片 SOURCE_UNAVAILABLE。实质编辑创建新卡/归档旧卡，错字修正保留调度但 UI 明确。
+生成只读取 course_answer 和已验证引用，结构化输出检查题答一致、选项唯一正确答案、来源与解释支持；保存 generator 指纹而非密钥。`review_card_sources` 复合约束 card/chunk/version/quote；文档删除 Worker 将卡片 SOURCE_UNAVAILABLE，文档替换 Worker 将依赖旧版本的卡片 SOURCE_SUPERSEDED；仅支持重新生成，不做来源迁移。实质编辑创建新卡/归档旧卡，错字修正保留调度但 UI 明确。
 
 - [ ] **Step 3: 写小测答案隔离和幂等失败测试**
 
@@ -160,11 +160,11 @@ git commit -m "feat: add sourced review cards and private quizzes"
 
 - [ ] **Step 3: 写重复、并发和事务回滚失败测试**
 
-同 key 同提交返回原日志/调度，不再次推进；同 key 不同提交 409；两个并发不同 key 按行锁顺序产生两条真实日志，不丢更新；同 key 并发只一条。故障注入在 log/schedule/event 任一处失败，三者全部回滚。SOURCE_UNAVAILABLE、归档课程/卡禁止新作答但保留历史。
+同 key 同提交返回原日志/调度，不再次推进；同 key 不同提交 409；两个并发不同 key 按行锁顺序产生两条真实日志，不丢更新；同 key 并发只一条。故障注入在 log/schedule/event 任一处失败，三者全部回滚。SOURCE_UNAVAILABLE/SOURCE_SUPERSEDED、归档课程/卡禁止新作答但保留历史。
 
 - [ ] **Step 4: 实现提交事务和稳定队列**
 
-提交时 `SELECT schedule FOR UPDATE`，使用注入 UTC 计算 next snapshot；同一事务追加不可变 review_log、更新 schedule/version、追加 learning_event。队列只含 ACTIVE、due_at<=now，排除 SOURCE_UNAVAILABLE，按逾期、学习目标/主题、due_at、card_id 稳定排序，limit 默认 20、最大 100；页面显示真实剩余数。
+提交时 `SELECT schedule FOR UPDATE`，使用注入 UTC 计算 next snapshot；同一事务追加不可变 review_log、更新 schedule/version、追加 learning_event。队列只含 ACTIVE、due_at<=now、来源仍为当前活动版本，排除 SOURCE_UNAVAILABLE/SOURCE_SUPERSEDED，按逾期、学习目标/主题、due_at、card_id 稳定排序，limit 默认 20、最大 100；页面显示真实剩余数。
 
 - [ ] **Step 5: 运行参考/事务/模拟验证并提交**
 

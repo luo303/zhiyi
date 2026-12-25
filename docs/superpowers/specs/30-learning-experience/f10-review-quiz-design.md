@@ -1,6 +1,6 @@
 # F10 复习卡、小测与 FSRS 调度技术方案
 
-- 状态：已批准待开发（2026-12-23）；尚未实现
+- 状态：已批准待开发（2026-12-23）；尚未实现；2026-12-25 增加文档替换后的 SOURCE_SUPERSEDED，只停用不迁移
 - 日期：2026-12-23
 - 前置：F04/F07/F08/F09/F11
 - 责任：复习与学习功能负责人
@@ -19,11 +19,11 @@ card_type CONCEPT/COMPARISON/CLOZE/SINGLE_CHOICE,
 prompt TEXT, answer TEXT, choices_json NULL, explanation TEXT,
 source_chunk_ids JSONB, source_message_id NULL,
 generator_profile_fingerprint, content_hash,
-status DRAFT/ACTIVE/ARCHIVED/SOURCE_UNAVAILABLE,
+status DRAFT/ACTIVE/ARCHIVED/SOURCE_UNAVAILABLE/SOURCE_SUPERSEDED,
 version INTEGER, created_at, updated_at, archived_at
 ```
 
-卡片独立来源表 `review_card_sources(card_id, chunk_id, document_version_id, quote, ordinal)` 用于权限/版本/失效校验。证据属于当时活动版本，文档删除后标 SOURCE_UNAVAILABLE，历史仍可查但不进入新队列。
+卡片独立来源表 `review_card_sources(card_id, chunk_id, document_version_id, quote, ordinal)` 用于权限/版本/失效校验。证据属于当时活动版本；文档删除后标 `SOURCE_UNAVAILABLE`，文档被新版本替换后依赖旧版本的 DRAFT/ACTIVE 卡标 `SOURCE_SUPERSEDED`，历史仍可查但不进入新队列。首版只支持用户重新生成卡片，不做自动映射迁移。
 
 ### `quizzes`
 
@@ -59,7 +59,7 @@ version INTEGER
 
 ### 单张从回答制卡
 
-1. 验证消息和课程归属，只读取 course_answer，不读取 general_content。
+1. 验证消息和课程归属、消息状态为 COMPLETED，只读取 course_answer，不读取 general_content；失败/中断前缀不能制卡。
 2. 加载消息已校验引用/活动版本 chunks；无有效引用拒绝。
 3. 调用 learning/默认 chat profile，输出固定 Schema 草稿。
 4. 校验结构、题目/答案一致、选项数量、唯一正确答案、quote 与 chunk、课程/版本。
@@ -100,7 +100,7 @@ schedule_review(previous: ScheduleSnapshot,
 
 ## 6. 提交事务
 
-1. 验证用户/卡片 ACTIVE、评分、耗时和幂等键。
+1. 验证用户/卡片 ACTIVE、来源仍为当前活动版本且未标 `SOURCE_UNAVAILABLE/SOURCE_SUPERSEDED`、评分、耗时和幂等键。
 2. `SELECT schedule FOR UPDATE` 锁定当前卡；如果 key 已存在返回原日志/调度。
 3. 用固定当前 UTC 和 FSRS adapter 计算 next snapshot。
 4. 同事务追加 review_log、更新 schedule/version、追加 learning_event 和必要的记忆规则任务。
@@ -110,7 +110,7 @@ HARD 记录自评但不计客观正确；AGAIN 形成复习需求；客观单选
 
 ## 7. 队列与页面
 
-`GET /courses/{id}/review-queue?limit=20`：ACTIVE、due_at<=now、SOURCE_UNAVAILABLE 排除；按逾期时长、学习目标/主题、due_at、card_id 稳定排序。队列显示真实剩余数，卡片包含来源入口。
+`GET /courses/{id}/review-queue?limit=20`：ACTIVE、due_at<=now、来源仍为当前活动版本，排除 `SOURCE_UNAVAILABLE` 与 `SOURCE_SUPERSEDED`；按逾期时长、学习目标/主题、due_at、card_id 稳定排序。队列显示真实剩余数，卡片包含来源入口。
 
 复习页流程：显示题目→输入/选择→查看答案（非判分题）→选择四种评价→提交→显示下次时间。禁止重复点击导致重复提交；断网后可查询幂等结果。
 
@@ -132,7 +132,7 @@ GET  /quizzes/{id}
 POST /quizzes/{id}/attempts
 ```
 
-所有写接口 CSRF/幂等/归属；删除为归档，不抹除日志。来源失效、文档删除和课程归档禁止新作答但保留历史可见性。
+所有写接口 CSRF/幂等/归属；删除为归档，不抹除日志。来源失效、文档替换、文档删除和课程归档禁止新作答但保留历史可见性。替换后卡片仅支持重新生成，历史作答记录保持不变。
 
 ## 9. 验收
 
@@ -141,4 +141,4 @@ POST /quizzes/{id}/attempts
 3. FSRS 参考向量、新卡/四评分/重学/逾期/跨日/固定时钟通过。
 4. 重复/并发提交不重复日志或推进；事务失败不留下半更新。
 5. 自评不伪装客观掌握，F09 规则边界和跨课程隔离正确。
-6. 删除来源卡片停用，编辑实质内容不改写历史作答，模型配置失效仍可复习已有卡。
+6. 来源删除/替换后卡片停用，编辑实质内容不改写历史作答，模型配置失效仍可复习已有卡；替换后不自动迁移来源。

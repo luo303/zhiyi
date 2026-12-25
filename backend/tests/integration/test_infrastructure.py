@@ -4,6 +4,10 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).parents[3]
+EXPECTED_ELASTICSEARCH_IMAGE = (
+    "${ELASTICSEARCH_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:8.15.3"
+    "@sha256:01c1732062b4a846c5ca687b0094b89bad0bfed00c6d71626db32fb8f3131a78}"
+)
 
 
 def test_compose_uses_only_locked_isolated_infrastructure() -> None:
@@ -12,7 +16,7 @@ def test_compose_uses_only_locked_isolated_infrastructure() -> None:
     services = document["services"]
     assert set(services) == {"postgres", "elasticsearch", "minio"}
     assert services["postgres"]["image"] == "pgvector/pgvector:pg16"
-    assert services["elasticsearch"]["image"] == "mindos-elasticsearch:8.15.3"
+    assert services["elasticsearch"]["image"] == EXPECTED_ELASTICSEARCH_IMAGE
     assert services["minio"]["image"] == "pgsty/minio:RELEASE.2026-08-04T00-00-00Z"
     for name, service in services.items():
         assert service["container_name"] == f"zhiyi-{name}"
@@ -30,6 +34,7 @@ def test_compose_uses_only_locked_isolated_infrastructure() -> None:
     serialized = yaml.safe_dump(document)
     assert "mindos-dev" not in serialized
     assert "mindos-postgres" not in serialized
+    assert "mindos-elasticsearch" not in serialized
 
 
 def test_all_infrastructure_capabilities_probe_real_dependencies(

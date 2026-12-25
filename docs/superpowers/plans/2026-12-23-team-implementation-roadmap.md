@@ -2,20 +2,20 @@
 
 - 状态：文件级计划，待用户审核；尚未开始功能开发
 - 日期：2026-12-23
-- 设计分支：`docs/team-implementation-specifications`
+- 设计分支（已合并）：`docs/team-implementation-specifications`
 - 实施方法：各计划由执行者使用 `superpowers:subagent-driven-development`（推荐）或 `superpowers:executing-plans` 执行，不在本阶段执行
 
 ## 1. 使用边界
 
 本目录把已批准的 F00–F14 规格展开为任务、文件、接口、测试和验收证据。它不等于功能已实现，也不批准启动真实模型调用、付费评测、课程数据外传或修改已有 `mindos-*` 资源。
 
-**先由用户在 GitHub 审核并合并设计分支，再从最新 `main` 创建第一个功能分支。** 计划本身仍是当前设计分支的文档交付物；计划批准后仅表示允许按顺序实施，不表示允许直接在 `main` 提交代码。
+**设计分支和 T00–T02 已合并；后续从最新 `main` 创建功能分支。** 计划批准后按顺序实施，不表示允许直接在 `main` 提交代码。
 
 所有任务统一遵守：
 
 - Python 3.12、FastAPI、SQLAlchemy 2、Alembic、Pydantic 2；React、TypeScript、Vite。
 - 后端模块化单体 + 独立 Worker；PostgreSQL 为事实源，ES 为可重建派生索引，MinIO 保存原文。
-- 基础设施仅使用规格锁定镜像并设置 `pull_policy: never`，不拉取或替换其他版本。
+- 基础设施仅使用规格锁定镜像/官方 digest 并设置 `pull_policy: never`；新环境首次显式 `docker compose pull --policy always`，不拉取或替换其他版本。本机已有预置 ES 镜像可用 ignored `.env` 覆盖。
 - 开发仅容器化基础设施；FastAPI、Worker、Vite 在开发环境运行。完整部署另行验收。
 - 不引入 Redis、Kafka、微服务、另一向量数据库、OCR 或模型推理镜像。
 - 所有写操作服务端鉴权、CSRF、幂等和归属验证；非本人资源默认 404。
@@ -34,7 +34,7 @@
 
 | 阶段 | 计划 | 任务 | 前置 | 集成结果 |
 | --- | --- | --- | --- | --- |
-| 平台启动 | [平台骨架与基础设施](2026-12-23-platform-foundation.md) | T00–T03 | 设计 PR 合入 `main` | G0：配置、认证课程、PG/ES/MinIO、迁移和持久任务可测试 |
+| 平台启动 | [平台骨架与基础设施](2026-12-23-platform-foundation.md) | T00–T03 | T00–T02 已合并 | G0：配置、认证课程、PG/ES/MinIO、迁移和持久任务可测试 |
 | 模型接入 | [Embedding 与 BYOK 网关](2026-12-23-model-gateway.md) | T04 | T00、T02；Worker 集成需 T03 | 安全加密配置、模型桩和受控真实能力探测入口 |
 | 资料入库 | [文档上传、解析与索引发布](2026-12-23-document-ingestion.md) | T05–T06 | T02–T04 | G1：四格式入库、崩溃恢复、活动版本和删除一致 |
 | 检索问答 | [混合检索、问答、引用与 SSE](2026-12-23-retrieval-chat.md) | T07–T08 | T04、T06 | G2：课程内检索、可验证引用、拒答与断流恢复 |

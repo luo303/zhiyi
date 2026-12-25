@@ -1,6 +1,6 @@
 # F00 共享工程与 API 契约设计
 
-- 状态：T00 实现中（2026-12-24）；共享骨架已实现，完整 F00 还依赖后续任务的最小样例
+- 状态：T00 已验证并合并，T02 已合并；当前通用幂等仅覆盖同步 `COURSE_CREATE`，消息/上传幂等随 T08/T05 扩展
 - 日期：2026-12-23
 - 前置：[团队交付设计](../00-overview/team-delivery-design.md)、[总体设计](../00-overview/system-design.md)
 - 所有者：平台/架构负责人；所有功能共同遵守
@@ -39,7 +39,7 @@ deploy/               # 基础设施和完整部署 Compose
 
 - 领域层不导入 FastAPI、SQLAlchemy 模型、requests/httpx 或模型 SDK。
 - 服务层负责事务，路由/Worker 不各自拼接隐式事务。
-- 实施计划的待审核技术决定：首版统一使用 SQLAlchemy 2 同步 Session + psycopg，API 在线程池执行有界同步 DB 工作，Worker 使用同步事务与 async 模型 adapter 的显式边界；不得让同一请求/任务的 Session 跨线程或跨事件循环使用。若实施探测需改为 async SQLAlchemy，先更新本条、F01/F04 和迁移/测试计划再实现，不允许两个分支各自选择。
+- 已采用的技术决定：首版统一使用 SQLAlchemy 2 同步 Session + psycopg，API 在线程池执行有界同步 DB 工作，Worker 使用同步事务与 async 模型 adapter 的显式边界；不得让同一请求/任务的 Session 跨线程或跨事件循环使用。若后续需改为 async SQLAlchemy，先更新本条、F01/F04 和迁移/测试计划再实现，不允许两个分支各自选择。
 - 前端不能导入私有课件、评测金标准、密钥或后端内部模块。
 - 迁移只能由指定平台负责人合并；功能分支不得重写已合并迁移。
 
@@ -103,9 +103,11 @@ PAYLOAD_TOO_LARGE, INTERNAL_ERROR
 ## 6. 幂等与并发
 
 - 问答发起、复习提交、文档重试、制卡等副作用接口要求 `Idempotency-Key`；格式为 1–128 字符的不可猜测随机值。
-- 通用 `idempotency_records` 表保存 `(owner_id, operation, idempotency_key)` 唯一键、规范化请求体 SHA-256、聚合 ID、处理状态和结果引用；各业务日志/消息另存对应键用于审计。`operation` 为固定枚举，不能由客户端任意拼接。
-- 同 key 同请求返回原结果或处理状态；同 key 不同请求返回 `IDEMPOTENCY_CONFLICT`。不能更换用户/课程后复用。
-- 第一次请求未完成时不执行第二次外部模型调用；返回相同聚合 ID 与处理状态，具体 SSE 行为见 F08。
+- 通用 `idempotency_records` 表保存 `(owner_id, operation, idempotency_key)` 唯一键、请求指纹、聚合 ID、处理状态和结果引用；各业务日志/消息另存对应键用于审计。`operation` 为固定枚举，不能由客户端任意拼接。
+- 幂等判断明确区分：`NEW`、`REPLAY_PENDING`、`REPLAY_TERMINAL`、`REQUEST_HASH_CONFLICT`。同 key 同请求未完成时返回原聚合 ID 和状态（消息返回 202，终态结果由聚合状态或结果引用给出）；已完成/已终结返回原结果；同 key 不同请求返回 `IDEMPOTENCY_CONFLICT`。不能更换用户/课程后复用。
+- 第一次请求未完成时不执行第二次外部模型调用；消息的 SSE 行为见 F08。处理中的重复请求不重新生成，终态失败也可按原结果重放。
+- 请求指纹由 operation 定义：JSON 接口使用规范化请求体 SHA-256；上传接口至少包含课程、替换目标、文件 SHA-256 和声明类型，不能直接套用 JSON 请求体哈希。
+- 当前 T02 只实现同步课程创建：`begin`/`complete` 共用业务事务，处理中记录不会持久暴露；`REPLAY_PENDING`、终态失败重放和上传指纹按 T08/T05 扩展，扩展通过追加迁移完成，不重写 0002。
 - 更新型资源携带 `version` 或 `If-Match`，不一致返回 `RESOURCE_VERSION_CONFLICT`。服务端行锁不能由前端控制。
 - 外部副作用不能依赖“事务回滚也回滚模型/ES/MinIO”的错误假设；采用先记录、可恢复任务与补偿。
 

@@ -1,6 +1,6 @@
 # F06 解析、切分、向量化与索引发布技术方案
 
-- 状态：已批准待开发（2026-12-23）；尚未实现
+- 状态：已批准待开发（2026-12-23）；尚未实现；2026-12-25 调整替换为无空窗发布、旧索引直接删除，解析暂按进程内执行
 - 日期：2026-12-23
 - 前置：F04/F05/F11
 - 责任：文档 Worker、检索负责人
@@ -57,6 +57,8 @@ ParsedBlock
 | Markdown | markdown-it-py | token 标题/段落/代码/表格、行号 | 不渲染原始 HTML 或执行链接 |
 
 具体版本由 F00 依赖任务锁定。以真实课件验证标题、表格、伪代码、备注和定位，不能只验证普通英文段落。PPTX 先标题、再正文/表格，组内形状按坐标阅读顺序（自上而下、从左到右）排序；解析器无法可靠判断的多栏顺序记录 warning，交人工 fixture 校验，不宣称坐标永远等同视觉语义。图像、手写公式和 OCR 不在首期文本覆盖承诺内。
+
+首版解析在 Worker 进程内执行，不单独做子进程/资源沙箱；保留解压大小、页数、对象数、文件大小和墙钟超时限制，解析失败按稳定错误码进入 `FAILED`，不得拖垮 Worker 或发布半成品。
 
 ## 4. 切分算法
 
@@ -117,7 +119,7 @@ job_task_id, last_error_code, created_at, updated_at
 每次检索先从 PG 读取 `owner_id + course_id + ACTIVE document_version_ids`，ES 再同时过滤这些条件和 embedding_profile。ES alias 只限定物理候选范围，不能单独授权版本可见性。
 
 - ES 已出现、PG 未 ACTIVE：活动版本过滤排除，不暴露半成品。
-- PG 已 ACTIVE、ES 未发布：不能解释为资料不足，标发布中/一致性异常并暂停受影响文档。
+- PG 已 ACTIVE、ES 未发布：正常发布不应出现；若出现，不能解释为资料不足，标一致性异常并暂停受影响文档。
 - 发布失败：只暂停相关文档，其他健康版本继续服务。
 
 ### 7.3 新增文档
@@ -129,14 +131,15 @@ job_task_id, last_error_code, created_at, updated_at
 
 ### 7.4 替换文档
 
-1. 解析/索引期间旧 ACTIVE 继续服务；新 READY 后，PG 事务将旧 ACTIVE 标 RETIRING、发布代次递增并记录目标版本，新回答排除旧文档。
-2. 同一 alias 操作 remove 旧 + add 新。
-3. PG 标新 ACTIVE/current、旧 ARCHIVED、发布 PUBLISHED，提交。
-4. 崩溃修复比较 PG 目标 generation/alias_set_hash 与实际 alias；在收敛前暂停受影响文档问答，健康文档继续使用。
+1. 解析/索引期间旧 ACTIVE 继续服务；新索引完整校验并记为 READY 后，旧版本仍保持 ACTIVE。
+2. 将新索引加入课程 alias（可重入核对）；此时新索引会被 PG 活动版本过滤排除，旧版本仍可检索。
+3. 一个 PG 短事务中同时：新版本 ACTIVE/current、旧版本 RETIRING、发布记录 PUBLISHED；递增发布代次。提交后旧版本不再满足活动过滤，新版本已经在 alias 中，因此无检索空窗。
+4. 清理任务将旧索引从 alias 移除并直接删除，再将旧版本标记 ARCHIVED；历史引用继续读 PG chunk 和 MinIO 原文。受影响复习卡交 F10 标记 `SOURCE_SUPERSEDED`，只支持重新生成，不做迁移。
+5. 崩溃修复比较 PG 目标 generation/alias_set_hash 与实际 alias；在收敛前暂停受影响文档问答，健康文档继续使用。数据库 fencing 不能撤回旧 Worker 已发出的 ES 请求，因此清理与对账仍需可重入。
 
 ### 7.5 删除与对账
 
-删除先在 PG 事务撤销活动资格、递增 generation、创建清理 outbox，再移除 alias/index。旧发布者提交因代次不匹配失败；即使其 alias add 已发生，活动版本过滤仍排除，清理任务最终移除索引。
+删除先在 PG 事务撤销活动资格、递增 generation、创建清理 outbox；提交后清理任务将旧索引从 alias 移除并直接删除。旧发布者提交因代次不匹配失败；即使其 alias add 已发生，活动版本过滤仍排除，清理任务最终移除索引。
 
 周期对账：PG ACTIVE/目标 alias ↔ ES 实际索引/alias ↔ chunk 清单/hash ↔ MinIO 原文。异常创建可重放修复任务，不随意删除仍被引用的原文。
 
@@ -146,4 +149,4 @@ job_task_id, last_error_code, created_at, updated_at
 - PPT 形状/备注不乱序，PDF 项目管理资料不误入软件测试。
 - 分批失败/Worker 重启可恢复，向量模型/维度错误拒绝发布。
 - bulk 部分失败、refresh/alias/DB 崩溃路径有测试；失败版本不可检索。
-- 新旧版本、删除、课程隔离、索引重建均符合活动版本边界。
+- 新旧版本、删除、课程隔离、索引重建均符合活动版本边界；替换过程中不暂停该文档新问答、不出现检索空窗；旧索引直接删除且清理可重入。

@@ -58,6 +58,13 @@ class Settings(BaseSettings):
     elasticsearch_user: str = "elastic"
     elasticsearch_password: SecretStr
     elasticsearch_index_prefix: str = "zhiyi"
+    # Shared with Compose for the ES image selector; the application does not
+    # open a connection with this value, but accepts an ignored local override
+    # in the same .env file.
+    elasticsearch_image: str = (
+        "docker.elastic.co/elasticsearch/elasticsearch:8.15.3"
+        "@sha256:01c1732062b4a846c5ca687b0094b89bad0bfed00c6d71626db32fb8f3131a78"
+    )
     minio_host: str = "127.0.0.1"
     minio_access_key: SecretStr
     minio_secret_key: SecretStr

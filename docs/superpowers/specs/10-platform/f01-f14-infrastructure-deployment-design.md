@@ -9,7 +9,7 @@
 
 提供可重复的团队开发环境和完整部署环境。开发模式仅容器化 PostgreSQL、Elasticsearch、MinIO 和可选 Kibana；FastAPI、Worker、Vite 在开发环境运行，支持热重载。部署模式使用项目镜像统一管理应用和基础设施。
 
-不重新拉取或替换既有镜像，不连接、停止或修改任何 `mindos-*` 服务或数据卷。
+不拉取 latest 或未锁定版本，不替换既有镜像，不连接、停止或修改任何 `mindos-*` 服务或数据卷。新环境首次需显式拉取锁定的官方镜像。
 
 ## 2. 资源规划
 
@@ -32,11 +32,11 @@
 | 组件 | 镜像 | 必须探测的行为 |
 | --- | --- | --- |
 | PostgreSQL | `pgvector/pgvector:pg16` | 版本、账号、UTF-8、`SKIP LOCKED`、UTC |
-| Elasticsearch | `mindos-elasticsearch:8.15.3` | 启动命令、认证、单节点、`dense_vector`、bulk/alias/knn |
+| Elasticsearch | `docker.elastic.co/elasticsearch/elasticsearch:8.15.3@sha256:01c1732062b4a846c5ca687b0094b89bad0bfed00c6d71626db32fb8f3131a78` | 启动命令、认证、单节点、`dense_vector`、bulk/alias/knn、内置 `cjk` analyzer |
 | MinIO | `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` | 启动命令、Bucket、S3 API、预签名 GET |
 | Kibana（可选） | `docker.elastic.co/kibana/kibana:8.15.3` | 与 ES 的连接和认证 |
 
-所有基础设施服务 `pull_policy: never`。部署可构建知忆应用镜像，但不得修改上述基础设施标签。
+所有基础设施服务 `pull_policy: never`，由开发者首次用 `docker compose ... pull --policy always` 显式拉取锁定的官方镜像。本机已有预置 ES 8.15.3 镜像时，可在 ignored `.env` 用 `ELASTICSEARCH_IMAGE` 覆盖，不把个人镜像名写进文档。部署可构建知忆应用镜像，但不得修改上述基础设施标签。
 
 实施顺序：
 
@@ -44,9 +44,9 @@
 2. 编写 `deploy/compose.infra.yml`，只声明知忆资源。
 3. `docker compose config` 校验后启动；记录实际启动日志和健康结果。
 4. 用 Python 客户端执行最小 PG/ES/MinIO 事务与查询，确认不是仅端口开放。
-5. 把真实命令、镜像 ID、限制写入 README，不将开发环境 image ID 当 registry digest。
+5. 把真实命令、镜像版本/registry digest 和限制写入 README，不将开发环境 image ID 当 registry digest。
 
-若定制 ES 无法按官方默认方式启动，先根据镜像 inspect 和日志修正知忆 Compose，不替换镜像或操作其他容器。
+若官方 ES 无法启动，先根据镜像日志修正知忆 Compose，不替换镜像或操作其他容器。
 
 ## 4. 文件与配置职责
 
@@ -107,7 +107,7 @@ python -m venv .venv
 
 ## 9. 验收
 
-1. `docker compose config` 不含秘密且基础设施 `pull_policy: never`。
+1. `docker compose config` 不含秘密且基础设施 `pull_policy: never`；新环境显式拉取后可从空卷启动。
 2. 从空知忆卷启动三个必需服务，readiness 全通过；重复启动不重建数据。
 3. 开发环境 FastAPI/Worker 修改代码不需构建应用容器。
 4. PG 可迁移/回滚至指定基线；ES 可建 1024 维测试索引；MinIO 可上传/下载校验 hash。
@@ -119,8 +119,8 @@ python -m venv .venv
 
 - Compose `name=zhiyi-dev`；三服务均 `pull_policy: never`、`restart: "no"`、独立容器/卷/网络；端口绑定 `127.0.0.1`。
 - 重复 `up -d postgres elasticsearch minio` 已验证幂等，第二次仅显示 Running，无 Recreate。
-- 镜像 ID（开发环境 inspect，非 registry digest）：
-  - `mindos-elasticsearch:8.15.3` → `sha256:5a12cc41a06f8772941b6a71aba9bfb9a9abacbe71caf0c37a85112ac13cf752`
+- 镜像版本：ES 团队默认使用官方 `8.15.3@sha256:01c173...`；T01 的 ES 能力探测使用本机预置的 ES 8.15.3 镜像完成，官方镜像切换后的干净环境探测仍需补跑（`NOT_RUN`）。
+- PG/MinIO 开发环境镜像 ID（本地 inspect，非 registry digest）：
   - `pgvector/pgvector:pg16` → `sha256:0dd3149a06e4579a0d70d8fef9945636cd514005e7237deb27f9b67886f8dc4f`
   - `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` → `sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372`
 - 真实探测全部通过：
@@ -131,6 +131,6 @@ python -m venv .venv
 - 健康：`/health/live` 200 不访问依赖；`/health/ready` 200 返回 PG/ES/MinIO 分项 `ok`，失败映射为安全 503。
 - 测试：T00+T01 完整套件 50 passed（含真实集成），OpenAPI drift 通过。
 - 团队开发环境使用标准 `docker compose` 命令；个人工具路径、操作系统差异和临时排错过程不写入团队启动文档。
-- 未运行：Kibana、中文分析器、完整部署（API/Worker/Web 容器化）、上传/SSE 代理、最小权限应用角色、真实模型调用、课程业务功能。
+- 未运行：Kibana、官方 ES 镜像的干净环境探测、中文 `cjk` 检索实测（T07）、完整部署（API/Worker/Web 容器化）、上传/SSE 代理、最小权限应用角色、真实模型调用、课程业务功能。
 - 开发 PG 使用镜像 bootstrap 超级用户 `zhiyi`；`POSTGRES_ADMIN_*` 不作为 Compose 环境项（该镜像不支持独立 admin 初始化），仅作为 Settings 中的连接参数供测试工具使用。
 - 测试清理白名单：`zhiyi_test_{32位小写hex}` 数据库、`zhiyi-test-{32位小写hex}` bucket/索引前缀、`zhiyi-test` project；不匹配时在任何删除前拒绝。

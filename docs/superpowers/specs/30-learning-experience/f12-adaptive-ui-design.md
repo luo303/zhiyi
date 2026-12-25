@@ -1,6 +1,6 @@
 # F12 智能界面与固定组件协议技术方案
 
-- 状态：已批准待开发（2026-12-23）；尚未实现页面
+- 状态：已批准待开发（2026-12-23）；尚未实现页面；2026-12-25 对齐 F08 的 API 直连流式与编号引用
 - 日期：2026-12-23
 - 前置：F05/F08/F10/F11
 - 责任：前端与学习体验负责人
@@ -36,7 +36,7 @@ blockRegistry: Record<`${type}@${version}`, Component>
 
 ### `answer@1`
 
-`{text, citation_ids: string[]}`。普通回答主锚点，文本来自课程 course_answer，不混入 general_content；通用补充使用独立界面区域而非 citation answer。
+`{text, citation_ids: string[]}`。普通回答主锚点，文本来自课程回答 `content`，不混入 general_content；正文中的 `[n]` 由服务端映射到引用列表，前端按编号高亮，不依赖服务端偏移；通用补充使用独立界面区域而非 citation answer。
 
 ### `citation_list@1`
 
@@ -77,10 +77,10 @@ blockRegistry: Record<`${type}@${version}`, Component>
 
 ## 4. 生成与保存
 
-- F08 文本流与 UI 生成路径分离，避免任意 JSON 打断回答。
+- F08 课程正文流与 UI 生成路径分离；课程正文不要求 JSON，避免任意 JSON 打断回答。
 - 服务端先保存 quizzes/cards 等实体，再发送只含 ID 的 UI 块。
 - 块事实只能使用本次 F07 候选与已验证引用；后端再次检查课程/owner/版本。
-- 非法 JSON/未知组件/引用错误：丢弃该块，保留普通回答和引用，记录 `UI_BLOCK_INVALID`；只有块失败不将整条消息判失败。
+- 非法 JSON/未知组件/引用错误：丢弃该块，保留普通回答和引用，记录 `UI_BLOCK_INVALID`；只有块失败不将整条消息判失败，也不得把课程回答降级为未校验文本。
 - `ui_blocks` 表：`id, message_id, owner_id, course_id, type, version, data_json, status, fallback_reason, created_at`，同 message/block_id 幂等。
 
 ## 5. SSE 与客户端状态
@@ -90,7 +90,7 @@ blockRegistry: Record<`${type}@${version}`, Component>
 - sequence 去重，block_id 幂等更新，缺序号时拉取最终消息。
 - 课程和通用区域分别渲染；通用区固定标注，不能制卡或继承课程引用。
 - 卡片/小测/记忆/遗忘等操作使用普通 HTTP + CSRF/幂等，模型不暗中执行。
-- 断流时保留已显示文本但标未完成，最终状态以 GET 为准。
+- 断流时保留已显示文本但标未完成；服务端最终状态为 `CANCELLED`/`FAILED`/`INTERRUPTED`（若已完成则 `COMPLETED`），以 GET 最终状态为准。
 
 ## 6. 页面组成
 
@@ -116,6 +116,6 @@ blockRegistry: Record<`${type}@${version}`, Component>
 1. 每 type/version 的合法、缺字段、额外字段、超长、未知枚举测试。
 2. XSS/HTML/脚本/危险 URL/伪造引用 ID 不执行，文本降级可用。
 3. 小测答案在提交前无泄漏，操作按钮真实调用业务 API。
-4. SSE 断流、重复/乱序事件、UI 失败保留普通回答。
+4. SSE 断流、重复/乱序事件、UI 失败保留普通回答；课程回答不因 UI 失败降级。
 5. 桌面/移动、键盘、焦点、缩放和可访问性浏览器验收。
 6. 通用知识分区与制卡边界、历史消息重渲染和版本引用正确。

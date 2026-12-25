@@ -2,7 +2,9 @@
 
 ## 1. 当前阶段
 
-本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实施计划已于 2026-12-23 审核通过。T00–T02 已在独立分支完成后端实测，包含认证、个人课程和学习设置。Worker、前端页面和后续业务功能尚未实现。
+本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实施计划已于 2026-12-23 审核通过。T00–T02 已在独立功能分支完成后端实测并合并 `main`，包含认证、个人课程和学习设置。Worker、前端页面和后续业务功能尚未实现。
+
+本项目是实训/演示项目，目标是保证常规演示链路可用；生产级解析隔离、备份恢复、监控、最小权限和物理删除不作为首期验收项。
 
 实现任何功能前：
 
@@ -21,18 +23,18 @@
 - [评测设计](docs/superpowers/specs/40-evaluation/evaluation-design.md)：数据来源、基线、指标、运行器与报告。
 - [README](README.md)：项目现状、启动与使用入口；随真实实现更新。
 
-用户已提供并明确授权本批课件随项目管理，副本在 `evaluation/datasets/*/source-documents/v1/`，桌面原件保留且哈希一致。六份 PPTX 属于“软件测试”第一门评测课程候选；`课件(1).pdf` 按用户说明属于“软件项目管理”；两份 Markdown 属于“EasyV 工程架构笔记”。三个资料集不得混用课程证据，版本化原始资料不等于已审核评测集。其他私人课件、个人对话和密钥仍默认不得提交。学生真实典型问题、评测输入和评分标准仍待设计与用户审核；Embedding 与 BYOK 方向、首期范围已确认，F00–F14 功能技术方案已于 2026-12-23 经架构负责人审核通过，文件级实施计划批准前不开始功能实现。
+用户已提供并确认本批课件可公开，副本在 `evaluation/datasets/*/source-documents/v1/`，桌面原件保留且哈希一致。六份 PPTX 属于“软件测试”第一门评测课程候选；`课件(1).pdf` 按用户说明属于“软件项目管理”；两份 Markdown 属于“EasyV 工程架构笔记”。三个资料集不得混用课程证据，版本化原始资料不等于已审核评测集。其他私人课件、个人对话和密钥仍默认不得提交。学生真实典型问题、评测输入和评分标准仍待设计与用户审核；Embedding 与 BYOK 方向、首期范围已确认，F00–F14 功能技术方案和文件级实施计划已获批准，T00–T02 已合并，后续按实施计划推进。
 
 ## 3. 不可随意改变的技术边界
 
 - 后端 Python/FastAPI，前端 React/TypeScript；模块化单体 API + 独立 Worker，不做首期微服务拆分。
 - PostgreSQL 是业务事实源；ES 同时负责 BM25 和向量检索；MinIO 保存原文。
 - 开发环境复用以下固定镜像：
-  - `mindos-elasticsearch:8.15.3`
+  - `docker.elastic.co/elasticsearch/elasticsearch:8.15.3@sha256:01c1732062b4a846c5ca687b0094b89bad0bfed00c6d71626db32fb8f3131a78`
   - `pgvector/pgvector:pg16`
   - `pgsty/minio:RELEASE.2026-08-04T00-00-00Z`
   - 可选 `docker.elastic.co/kibana/kibana:8.15.3`
-- Compose 对以上镜像使用 `pull_policy: never`，不自行替换、升级或拉取其他版本。知忆使用独立容器、网络、卷和主机端口，绝不修改/停止已有 `mindos-*` 服务或复用其数据。
+- Compose 对以上镜像使用 `pull_policy: never`，不自行替换、升级或拉取其他版本；新环境首次用 `docker compose ... pull --policy always` 显式拉取锁定镜像。本机已有预置 ES 镜像时可在 ignored `.env` 用 `ELASTICSEARCH_IMAGE` 覆盖，不把个人镜像名写进文档。知忆使用独立容器、网络、卷和主机端口，绝不修改/停止已有 `mindos-*` 服务或复用其数据。
 - **开发模式只用 Docker 启动基础设施**；FastAPI、Worker 和前端在开发环境运行，支持热更新/断点，不能要求每次改代码重建应用容器。
 - **部署模式才用 Docker Compose 统一管理前后端、Worker 与基础设施**。项目自身 Dockerfile 构建镜像与基础设施版本锁定是两回事；完整部署模式仍需验收。
 - 任务队列使用 PostgreSQL 租约机制；首期不新增 Kafka、Redis 或额外向量数据库。
@@ -47,7 +49,7 @@
 1. 所有资源必须验证用户和课程归属；不能只信任前端传入的 ID。
 2. 文档只有完整解析、索引和校验完成后才能进入 ACTIVE（界面“就绪”）；失败不得暴露半成品。
 3. 课程事实只能来自当前课程活动文档版本，学习记忆不是事实引用。
-4. 引用必须由后端验证 chunk、课程、版本和原文，不允许伪造 URL 或跨版本定位。
+4. 引用必须由后端映射到本次检索的真实 chunk/course/version；不允许模型伪造 URL 或跨版本定位。首版不要求逐句 quote 精确校验。
 5. 资料不足要明确说明，不能用通用先验知识补齐为“课程答案”；可选通用知识必须独立标注且无课程引用。
 6. 记忆需有类型、来源、状态和版本；用户纠正/遗忘必须立即影响下一次上下文。
 7. 复习卡必须能追溯课程证据；调度更新与日志写入具有事务性和幂等性。
@@ -80,7 +82,7 @@
 
 - README 始终反映当前实现状态、真实命令和已知限制，不能提前写成系统已完成。
 - 新增依赖必须说明用途和替代方案，锁定版本；不为了简单功能引入大型框架。
-- `.env`、API 密钥、个人对话、数据库/ES/MinIO 数据和模型缓存不得提交；私有课件默认不提交，只有用户对本批或后续资料明确授权随项目管理时才可纳入，并记录来源、版本与哈希。
+- `.env`、API 密钥、个人对话、数据库/ES/MinIO 数据和模型缓存不得提交；私有课件默认不提交，只有用户对本批或后续资料明确授权时才可纳入，并记录来源、版本与哈希。本批资料已获公开授权。
 - Git 提交按一个逻辑主题拆分：架构规格、学习体验规格、评测规格、基础设施、具体功能分别提交；不将无关改动堆入同一提交。
 - 每个功能先创建并切换到独立功能分支；在本分支开发、运行对应测试、检查 diff 后提交。禁止直接在 `main` 开发或提交功能改动。
 - 功能分支验证完成后推送该分支到远程，由开发者本人在 GitHub 创建 PR 并合并到 `main`；助手不代替开发者创建 PR、合并或直接推送 `main`，除非用户另行明确授权。
@@ -99,6 +101,9 @@ uv pip sync --python .venv/bin/python requirements/base.txt
 
 # 首次启动或数据库结构变更后，在基础设施健康时执行迁移。
 .venv/bin/python -m alembic -c migrations/alembic.ini upgrade head
+
+# 新环境缺少固定镜像时先显式拉取；已有镜像可跳过。
+docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env pull --policy always
 
 # 日常启动基础设施和 API；先确认三个基础设施服务 healthy。
 docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env up -d

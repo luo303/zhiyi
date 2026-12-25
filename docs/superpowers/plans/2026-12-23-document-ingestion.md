@@ -15,14 +15,14 @@
 - 只支持 DOCX/PPTX/PDF/Markdown；单文件 50 MiB、单批最多 20 个；无 OCR、分片上传或宏/嵌入对象执行。
 - 上传流式 hash/临时文件，不能将 50 MiB 全放内存；对象 key 服务端生成，不使用原始文件名作为路径。
 - 对象先写、DB 后提交；失败清理/登记孤儿，不将上传 202 等同于就绪。
-- 同一文档最多一个未终结处理版本；替换构建期间旧 ACTIVE 继续服务，切换短窗口暂停该文档新回答。
+- 同一文档最多一个未终结处理版本；替换构建期间旧 ACTIVE 继续服务；新索引先 add alias，再由 PG 短事务切新/旧 RETIRING，不暂停该文档新回答，之后移除并删除旧索引。
 - `UPLOADING → QUEUED → PARSING → CHUNKING → EMBEDDING → INDEXING → READY → ACTIVE`；READY 不可直接作为可检索凭据。
 - 稳定 `chunk_id = UUIDv5(namespace, document_version_id + chunking_profile + first_block_id + ordinal)`；PG chunk 原文是引用事实源。
 - 初始切分 500/800/80 token 是待调默认值，不宣称最优；真实 tokenizer/profile 必须记录。
 - ES `_id=chunk_id`，映射固定 1024 维 cosine，禁 dynamic 任意扩张；bulk 逐行错误检查、refresh 后清单/hash 校验。
 - 每次检索只使用 PG 当前 `ACTIVE document_version_ids` + owner/course/embedding_profile；alias 不能独立授权。
 - 发布/替换/删除都递增/检查 `publication_generation`；提交同时验证租约、attempts 和 generation。
-- 旧 Worker 不得覆盖新发布或删除；清理可重入且不影响其他课程/项目。
+- 旧 Worker 不得覆盖新发布或删除；旧索引从 alias 移除后直接删除，清理可重入且不影响其他课程/项目。
 - 真实课件分属软件测试、软件项目管理、EasyV 三个集合，不得混用 fixture 或证据。
 
 ## Review Focus
@@ -230,11 +230,11 @@ PG 校验 READY/VERIFIED/generation/课程未归档/文档未删除后 PUBLISHIN
 
 - [ ] **Step 3: 写替换发布与代次竞态失败测试**
 
-新索引构建中旧 ACTIVE 可检索；开始切换后旧 RETIRING，受影响文档新回答暂停而其他文档继续。同一 alias 操作 remove 旧/add 新；崩溃后按目标 alias_set_hash/generation 收敛。旧 Worker 在替换后恢复不得重新激活旧版本或覆盖新 current。历史引用仍固定旧 document_version_id。
+新索引构建中旧 ACTIVE 可检索；新索引 add alias 后、PG 切换前，PG 活动过滤仍排除新版本；PG 切换后旧 RETIRING、新 ACTIVE，无检索空窗、不暂停该文档新回答。随后旧索引从 alias 移除并删除。崩溃后按目标 alias_set_hash/generation 收敛；旧 Worker 在替换后恢复不得重新激活旧版本或覆盖新 current。历史引用仍固定旧 document_version_id；旧卡交 F10 标 `SOURCE_SUPERSEDED`。
 
 - [ ] **Step 4: 实现替换协议并运行测试**
 
-PG 标记 RETIRING、递增 generation、记录目标；ES 原子 alias remove/add；PG 新 ACTIVE/current、旧 ARCHIVED、发布 PUBLISHED。无法收敛只暂停相关文档并登记修复。运行 `.venv/bin/python -m pytest backend/tests/integration/test_index_activation.py backend/tests/integration/test_replacement_publication.py backend/tests/integration/test_active_version_gate.py -q`，预期全绿。
+旧版本保持 ACTIVE，递增 generation 并记录目标；新索引完整校验后 add alias；PG 短事务设新 ACTIVE/current、旧 RETIRING、发布 PUBLISHED；清理任务 remove 旧 alias、直接删除旧索引、旧版本 ARCHIVED。无法收敛只暂停相关文档并登记修复。运行 `.venv/bin/python -m pytest backend/tests/integration/test_index_activation.py backend/tests/integration/test_replacement_publication.py backend/tests/integration/test_active_version_gate.py -q`，预期全绿。
 
 - [ ] **Step 5: 提交**
 
@@ -266,7 +266,7 @@ git commit -m "feat: publish gated document index versions"
 
 - [ ] **Step 3: 写并运行四格式端到端与故障矩阵**
 
-真实 API 上传 + 开发环境 Worker + 测试 Embedding/ES/MinIO 分别完成 DOCX/PPTX/PDF/Markdown：QUEUED→…→ACTIVE，文本/定位/清单符合 fixture。覆盖重复上传、Worker 中断、批失败、bulk 部分失败、alias/DB 崩溃、替换、删除和跨课程隔离；每个失败版本不可检索。再对软件测试 PPTX、项目管理 PDF、EasyV Markdown 使用各自独立课程，断言无跨集合 chunk/alias/filter；真实 Embedding 若未批准，使用测试向量并明确质量指标 `NOT_RUN`。
+真实 API 上传 + 开发环境 Worker + 测试 Embedding/ES/MinIO 分别完成 DOCX/PPTX/PDF/Markdown：QUEUED→…→ACTIVE，文本/定位/清单符合 fixture。覆盖重复上传、Worker 中断、批失败、bulk 部分失败、alias/DB 崩溃、无空窗替换、旧索引删除、删除和跨课程隔离；每个失败版本不可检索。再对软件测试 PPTX、项目管理 PDF、EasyV Markdown 使用各自独立课程，断言无跨集合 chunk/alias/filter；真实 Embedding 若未批准，使用测试向量并明确质量指标 `NOT_RUN`。
 
 - [ ] **Step 4: 运行阶段完整验证并更新文档**
 

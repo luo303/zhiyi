@@ -1,6 +1,6 @@
 # 长期记忆、复习与智能界面设计
 
-- 状态：已批准待开发（2026-12-23）；当前只编写规格，不开发功能
+- 状态：已批准待开发（2026-12-23）；T00–T02 已合并，其余功能尚未实现；2026-12-25 同步记忆约束与卡片失效调整
 - 日期：2026-12-23
 - 前置阅读：[系统总体设计](../00-overview/system-design.md)
 - 配套规格：[评测设计](../40-evaluation/evaluation-design.md)
@@ -68,23 +68,24 @@
 learning_events
   id, owner_id, course_id, conversation_id nullable,
   type, payload_json, source_message_id nullable,
-  source_review_log_id nullable, occurred_at, created_at
+  source_review_log_id nullable, dedup_key, occurred_at, created_at
 
 memory_candidates
-  id, owner_id, course_id nullable, source_event_ids,
-  type, subject_key, content, evidence_summary,
+  id, owner_id, course_id nullable, topic_id nullable, source_event_ids,
+  type, assertion_key, content, evidence_summary,
   extractor_profile, confidence, status, failure_code,
   idempotency_key, created_at, resolved_at
 
 memories
-  id, owner_id, course_id nullable, type, subject_key,
+  id, owner_id, course_id nullable, topic_id nullable, type, assertion_key,
   content, status, confidence, evidence_event_ids,
   source, version, valid_from, last_confirmed_at,
   supersedes_id nullable, forgotten_at nullable,
   created_at, updated_at
 ```
 
-- `subject_key` 是课程内规范化主题标识。首版由“用户明确操作对象/来源消息的引用 chunk 标题路径”确定，模型可建议别名但不能新建跨章节映射；无法可靠归主题时保留到消息/文档级候选，不强行聚类。后续可从课程标题目录构建 `course_topics(id, course_id, parent_id, title, normalized_key, source_heading_path)`，再经人工确认映射同义词。
+- `dedup_key` 与 `course_topics` 用于去重和稳定主题身份：`learning_events` 唯一键为 `(owner_id, type, dedup_key)`；主题由 `course_topics(id, course_id, parent_id, title, normalized_key, source_heading_path)` 自动建立，PPT 标题路径只作初始匹配来源，不作为记忆身份。模型可建议别名但不能新建跨章节映射；无法可靠归主题时保留到消息/文档级候选。
+- `assertion_key` 区分同一主题下的不同断言：掌握/复习需求每主题一条，误解/偏好/目标可每主题多条；全局记忆 course_id 为空的 ACTIVE 唯一性使用 `NULLS NOT DISTINCT`。
 - `source` 至少区分 `USER_CONFIRMED / RULE_DERIVED / MODEL_EXTRACTED / REVIEW_DERIVED`。
 - `confidence` 用于排序和审核提示，不伪装成客观掌握概率；计算规则随版本记录。
 - 状态为 `CANDIDATE / ACTIVE / SUPERSEDED / FORGOTTEN / REJECTED`。只有 `ACTIVE` 可进入新上下文。
@@ -145,7 +146,7 @@ review_cards
 - 卡片答案和解释只能来自证据；对没有足够资料的主题不生成。
 - 生成后严格校验 JSON、必填字段、选项数量、唯一正确答案、来源归属和引用原文。
 - 重复卡以课程 + 类型 + 规范化问题/答案哈希识别；更新来源不能悄悄改写历史作答。
-- 文档删除后，卡片标记 `SOURCE_UNAVAILABLE` 并暂停新复习；历史记录仍可查看，但不能假装来源有效。
+- 文档删除后，卡片标记 `SOURCE_UNAVAILABLE`；文档被新版本替换后，依赖旧版本的 DRAFT/ACTIVE 卡标记 `SOURCE_SUPERSEDED` 并暂停新复习；历史记录仍可查看，但不能假装来源有效。首版只支持用户重新生成卡片，不做来源映射迁移。
 - 自动批量生成首期限制每次最多 20 张，学生可以编辑、停用或重新生成。
 
 ### 4.2 卡片审核
@@ -231,7 +232,7 @@ review_logs
 | `citation_list` | 引用 ID 列表 | 有引用回答 | 普通列表 |
 | `comparison_table` | 列标题、行标签、单元格文本、引用 ID | 两个或少量概念对比 | 项目列表 |
 | `key_points` | 要点、可选引用 | 总结、实验步骤 | 普通列表 |
-| `quiz` | `quiz_id`、题目、选项、引用；**不含答案/解释** | 用户要求自测 | 文本题目 |
+| `quiz` | `quiz_id`；题目、选项和引用通过公开 API 读取，**不含答案/解释** | 用户要求自测 | 文本题目 |
 | `review_card_preview` | 问题、答案、来源、卡片 ID | 制卡后确认 | 文本预览 |
 | `document_progress` | 文档 ID、真实状态、失败码 | 上传与解析 | 状态文本 |
 | `learning_summary` | 当前记忆、待复习数、来源 | 用户请求学习情况 | 普通列表 |

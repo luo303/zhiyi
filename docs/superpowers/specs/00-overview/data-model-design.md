@@ -1,6 +1,6 @@
 # 共享数据模型与迁移技术方案
 
-- 状态：已批准待开发（2026-12-23）；是字段与关系设计，不是已执行 DDL
+- 状态：已批准待开发（2026-12-23）；是字段与关系设计，不是已执行 DDL；2026-12-25 同步记忆唯一约束、卡片失效与引用简化
 - 日期：2026-12-23
 - 前置：F00–F13 各功能规格
 
@@ -17,7 +17,7 @@
 | 文档 | documents, document_versions, document_version_events, index_publications, chunks, embedding_batches | F05/F06 |
 | 任务 | job_tasks, outbox_events, idempotency_records | F00/F04 |
 | 会话/检索 | conversations, messages, citations, retrieval_traces, ui_blocks | F07/F08/F12 |
-| 记忆 | learning_events, memory_candidates, memories, course_topics（后续） | F09 |
+| 记忆 | learning_events, memory_candidates, memories, course_topics | F09 |
 | 复习 | review_cards, review_card_sources, review_schedules, review_logs, quizzes, quiz_questions, quiz_question_sources, quiz_attempts | F10 |
 | 评测 | evaluation_runs | F13 |
 
@@ -51,7 +51,7 @@ job_tasks → aggregate（逻辑引用，不跨多态强外键）
 - 任务：F04，租约状态与业务状态分开。
 - 消息：F08，COMPLETED 不包含截断/失败前缀。
 - 记忆：F09，只有 ACTIVE 可读取。
-- 卡片：F10，SOURCE_UNAVAILABLE 不进入新复习。
+- 卡片：F10，SOURCE_UNAVAILABLE / SOURCE_SUPERSEDED 不进入新复习。
 - 模型：F11，已保存不等于已验证。
 
 任何功能不得新增 `READY=就绪=可检索` 的歧义；READY 是待激活，ACTIVE 才是当前可用版本。
@@ -61,7 +61,8 @@ job_tasks → aggregate（逻辑引用，不跨多态强外键）
 - 所有 owner/course 列表：`(owner_id, course_id, created_at DESC, id)` 或对应稳定排序。
 - 活动版本：`document_id/current_version_id` 唯一关系与状态索引，ES 查询前批量加载活动 IDs。
 - 幂等：`(owner_id, operation, idempotency_key)` 唯一；任务 `(task_type, aggregate_id, idempotency_key)` 唯一。
-- 当前记忆：同主题 ACTIVE 部分唯一索引，更新时锁目标主题。
+- 当前记忆：按类型定义 ACTIVE 部分唯一索引；`MASTERY`/`REVIEW_NEED` 每主题一条，`MISCONCEPTION`/偏好/目标按 `topic_id + assertion_key` 可多条；全局记忆用 `NULLS NOT DISTINCT`。
+- 学习事件：`(owner_id, type, dedup_key)` 唯一，不以可空来源列承担唯一性。
 - 复习调度 card_id 唯一，提交锁行；日志 `(card_id, reviewed_at, id)`。
 - ES 别名/索引名和 MinIO key 全局唯一且服务端生成。
 - 发布：`(document_id, generation)` 唯一，业务目标状态与 outbox 同事务写入；提交要求 generation/lease 条件匹配。
@@ -80,7 +81,7 @@ job_tasks → aggregate（逻辑引用，不跨多态强外键）
 ## 8. 数据删除与隐私
 
 - 遗忘记忆：先状态失效并阻止上下文，再按保留策略处理审计。
-- 删除文档：先撤销活动检索，卡片 SOURCE_UNAVAILABLE，历史引用显示原文删除状态。
+- 删除文档：先撤销活动检索，卡片 `SOURCE_UNAVAILABLE`；文档替换：旧卡 `SOURCE_SUPERSEDED`，仅支持重新生成，不自动迁移；历史引用显示原文删除/归档状态。
 - 删除模型配置：撤销凭据与任务使用权，历史只留配置指纹。
 - 账户永久删除非首期自助功能；若实施需独立 Spec，覆盖 PG/ES/MinIO、备份和日志。
 - 评测 traces 和个人对话不提交 Git，模型密钥任何情况不提交。

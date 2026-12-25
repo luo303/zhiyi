@@ -61,19 +61,21 @@
 开发环境使用以下固定镜像，不拉取其他版本：
 
 ```text
-mindos-elasticsearch:8.15.3
+docker.elastic.co/elasticsearch/elasticsearch:8.15.3@sha256:01c1732062b4a846c5ca687b0094b89bad0bfed00c6d71626db32fb8f3131a78
 pgvector/pgvector:pg16
 pgsty/minio:RELEASE.2026-08-04T00-00-00Z
 docker.elastic.co/kibana/kibana:8.15.3   # 可选检索调试
 ```
 
-已实测使用 `zhiyi-*` 独立容器、网络、数据卷和端口（默认 19200、15432、19000、19001），不影响已有 `mindos-*` 服务。ES 已实测认证、1024 维向量、bulk、alias 和 kNN；中文分析能力仍未运行。
+团队默认使用官方 ES 8.15.3。本机若已有预置的 ES 8.15.3 镜像，可在 ignored `.env` 中设置 `ELASTICSEARCH_IMAGE` 覆盖，不把个人镜像名写进仓库文档。
+
+已实测使用 `zhiyi-*` 独立容器、网络、数据卷和端口（默认 19200、15432、19000、19001），不影响已有 `mindos-*` 服务。ES 8.15.3 已实测认证、1024 维向量、bulk、alias 和 kNN；官方镜像切换后的干净环境探测仍需补跑。中文检索方案使用官方镜像内置 `cjk` 分析器，不需要安装插件，待 T07 实测。
 
 ## 启动与开发
 
 ### 前置要求
 
-团队成员准备 Python 3.12、[`uv`](https://docs.astral.sh/uv/)、Docker 与 Docker Compose，并确保上述固定镜像已可用。所有命令均从仓库根目录执行，不依赖个人目录或特定操作系统路径。
+团队成员准备 Python 3.12、[`uv`](https://docs.astral.sh/uv/)、Docker 与 Docker Compose。首次需要拉取上述固定镜像；已有预置镜像可跳过拉取。所有命令均从仓库根目录执行，不依赖个人目录或特定操作系统路径。
 
 ### 首次准备
 
@@ -97,6 +99,10 @@ cp .env.example .env
 先启动基础设施并确认健康，再执行迁移，最后启动 API：
 
 ```bash
+# 新机器或缺少固定镜像时先显式拉取一次；已有镜像可跳过。
+docker compose -p zhiyi-dev \
+  -f deploy/compose.infra.yml --env-file .env pull --policy always
+
 # 启动 PostgreSQL、Elasticsearch、MinIO。
 docker compose -p zhiyi-dev \
   -f deploy/compose.infra.yml --env-file .env up -d
@@ -196,7 +202,7 @@ git switch -c feature/<short-name>
 git push -u origin feature/<short-name>
 ```
 
-随后由开发者本人在 GitHub 创建 PR，经远程分支保护和检查后合并到 `main`。当前已配置 `origin` 和远程 `main`；T00/T01 均在独立功能分支开发，由开发者创建 PR。
+随后由开发者本人在 GitHub 创建 PR，经远程分支保护和检查后合并到 `main`。当前已配置 `origin` 和远程 `main`；T00–T02 均已在独立功能分支开发并合并。
 
 本仓库提供 `.githooks/pre-push`，阻止直接推送 `main`。克隆后执行以下命令启用：
 
@@ -208,13 +214,15 @@ git config core.hooksPath .githooks
 
 ## 隐私与安全边界
 
-课程资料、对话和学习记忆默认属于个人数据。实现时所有访问都需后端用户/课程授权；模型供应商的数据发送范围需明确配置；上传文件和模型生成内容按不可信输入处理。
+课程资料、对话和学习记忆默认属于个人数据。实现时所有访问都需后端用户/课程授权；上传文件和模型生成内容按不可信输入处理。Embedding 由部署方在启动时配置并校验，课程文本片段会发送到部署方配置的 Embedding 服务；用户只需配置自己的对话模型。
 
-密钥、`.env`、个人对话、数据库/索引/对象存储数据不得提交 Git。私有课件默认不提交；本批资料经用户明确授权后已纳入版本化评测目录，并记录来源与哈希。后续私人课程资料仍需单独授权，公开报告需脱敏并说明复现限制。
+密钥、`.env`、个人对话、数据库/索引/对象存储数据不得提交 Git。私有课件默认不提交；本批资料已获用户确认可公开，已纳入版本化评测目录并记录来源与哈希。后续私人课程资料仍需单独授权，公开报告需脱敏并说明复现限制。界面中的“遗忘”只表示不再用于后续回答，不等于物理删除。
+
+本仓库定位为实训/演示项目：解析在 Worker 进程内执行，备份恢复、监控告警、最小权限、物理删除和生产级安全隔离不作为演示验收项。
 
 ## 待提供与实施边界
 
-- 用户已提供并授权本批课件随项目管理，副本位于 `evaluation/datasets/*/source-documents/v1/`，桌面原件保留，副本哈希已逐一核对。
+- 用户已提供并确认本批课件可公开，副本位于 `evaluation/datasets/*/source-documents/v1/`，桌面原件保留，副本哈希已逐一核对。
 - 资料分为三个独立集合：六份 PPTX 属于“软件测试”（第一门评测课程候选）；`课件(1).pdf` 按用户说明属于“软件项目管理”；两份 Markdown 属于“EasyV 工程架构笔记”。不得跨集合混用证据。
 - 已实现首轮只读盘点，但 PDF 文本、图片/公式、表格和演讲者备注仍需成熟解析库核验；尚未生成或审核评测题，也没有任何真实课程评测分数。
 - 学生真实提问与已有错题仍待补充；实现者根据真实课件设计评测集、必要证据和评分 Rubric，交用户审核后才锁定数据集。
