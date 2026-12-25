@@ -1,3 +1,5 @@
+# 本地开发基础设施：PostgreSQL（业务/文档事实）、Elasticsearch（混合检索索引）、MinIO（文档原文）。
+# 应用进程直接运行在宿主机，不放进这个 Compose。
 name: zhiyi-dev
 
 services:

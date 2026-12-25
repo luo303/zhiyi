@@ -1,4 +1,4 @@
-# Local secrets and configuration
+# 本地配置与密钥
 .env
 .env.*
 !.env.example
@@ -16,21 +16,17 @@ venv/
 htmlcov/
 .coverage
 
-# Frontend
+# 前端
 node_modules/
 dist/
 .vite/
 
-# Editors and operating systems
+# 编辑器与系统
 .idea/
 .vscode/
 .DS_Store
 
-# Local data, private course material, and generated artifacts
+# 本地数据与临时文件
 data/
 uploads/
 *.local
-
-# Evaluation traces may contain private conversations or course content
-evaluation/**/traces/
-evaluation/**/raw/
