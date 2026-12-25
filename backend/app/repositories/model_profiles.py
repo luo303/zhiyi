@@ -61,6 +61,28 @@ def get_credential(db: Session, profile_id: UUID):
     ).mappings().one_or_none()
 
 
+def has_credential(db: Session, profile_id: UUID) -> bool:
+    return (
+        db.scalar(
+            text("SELECT 1 FROM model_credentials WHERE profile_id=:profile_id"),
+            {"profile_id": profile_id},
+        )
+        is not None
+    )
+
+
+def configured_profile_ids(db: Session, profile_ids: list[UUID]) -> set[UUID]:
+    if not profile_ids:
+        return set()
+    params = {f"p{index}": profile_id for index, profile_id in enumerate(profile_ids)}
+    placeholders = ", ".join(f":{name}" for name in params)
+    rows = db.execute(
+        text(f"SELECT profile_id FROM model_credentials WHERE profile_id IN ({placeholders})"),
+        params,
+    ).scalars()
+    return {row for row in rows}
+
+
 def get_owned_with_credential(db: Session, owner_id: UUID, profile_id: UUID):
     profile = get_owned(db, owner_id, profile_id)
     if profile is None:

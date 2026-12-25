@@ -12,6 +12,7 @@ from app.core.errors import ApiError, error_response, register_error_handlers
 from app.db.session import create_engine, session_factory
 from app.services.identity import IdentityService, LoginLimits
 from app.services.courses import CourseService
+from app.services.models import ModelProfileService
 from app.core.health import probe_dependencies
 from app.core.logging import SecretRedactionFilter, configure_logging
 from app.core.time import new_request_id
@@ -46,6 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sessions = session_factory(engine)
     app.state.identity = IdentityService(app.state.sessions, settings.session_days)
     app.state.courses = CourseService(app.state.sessions, settings)
+    app.state.model_profiles = ModelProfileService(app.state.sessions, settings)
     app.state.login_limits = LoginLimits()
 
     @app.exception_handler(OperationalError)

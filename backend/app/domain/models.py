@@ -45,6 +45,27 @@ class ModelProfileUnavailable(RuntimeError):
         super().__init__(code)
 
 
+MODEL_ERROR_CODES = frozenset(
+    {
+        "MODEL_AUTH_FAILED",
+        "MODEL_RATE_LIMITED",
+        "MODEL_TIMEOUT",
+        "MODEL_UNAVAILABLE",
+        "MODEL_INVALID_RESPONSE",
+        "MODEL_CONTEXT_TOO_LONG",
+        "MODEL_UNSUPPORTED_CAPABILITY",
+    }
+)
+
+
+class ModelProviderError(RuntimeError):
+    """Safe provider failure carrying only one stable MODEL_* code."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code if code in MODEL_ERROR_CODES else "MODEL_UNAVAILABLE"
+        super().__init__(self.code)
+
+
 @dataclass(frozen=True)
 class ModelProfile:
     id: UUID
@@ -118,13 +139,16 @@ def _recency_key(profile: ModelProfile) -> tuple[float, str]:
     return (updated.timestamp(), str(profile.id))
 
 
-def select_learning_profile(profiles: list[ModelProfile]) -> ModelProfile | None:
+def select_learning_profile(
+    profiles: list[ModelProfile], owner_id: UUID | None = None
+) -> ModelProfile | None:
     """Prefer the newest active learning profile, then the default chat profile."""
     active = [
         profile
         for profile in profiles
         if profile.deleted_at is None
         and profile.owner_id is not None
+        and (owner_id is None or profile.owner_id == owner_id)
         and profile.purpose != ModelPurpose.EMBEDDING
     ]
     learning = [

@@ -63,8 +63,10 @@ def _validate_parameters(raw: dict[str, Any]) -> dict[str, Any]:
 
 class ModelProfileCreate(CamelModel):
     display_name: DisplayName
-    purpose: ModelPurpose = ModelPurpose.CHAT
-    protocol: ModelProtocol = ModelProtocol.OPENAI_CHAT_COMPLETIONS
+    purpose: Annotated[ModelPurpose, Field(strict=False)] = ModelPurpose.CHAT
+    protocol: Annotated[ModelProtocol, Field(strict=False)] = (
+        ModelProtocol.OPENAI_CHAT_COMPLETIONS
+    )
     base_url: BaseUrl
     api_key: ApiKey
     model_name: ModelName
@@ -74,10 +76,23 @@ class ModelProfileCreate(CamelModel):
     _check_secret = field_validator("api_key")(_validate_secret)
     _check_parameters = field_validator("parameters")(_validate_parameters)
 
+    @model_validator(mode="after")
+    def check_profile_kind(self) -> Self:
+        if self.purpose not in {ModelPurpose.CHAT, ModelPurpose.LEARNING}:
+            raise ValueError("unsupported user profile purpose")
+        if self.protocol != ModelProtocol.OPENAI_CHAT_COMPLETIONS:
+            raise ValueError("unsupported user profile protocol")
+        if self.is_default and self.purpose != ModelPurpose.CHAT:
+            raise ValueError("only chat profiles can be default")
+        return self
+
 
 class ModelTestRequest(CamelModel):
-    purpose: ModelPurpose = ModelPurpose.CHAT
-    protocol: ModelProtocol = ModelProtocol.OPENAI_CHAT_COMPLETIONS
+    display_name: DisplayName | None = None
+    purpose: Annotated[ModelPurpose, Field(strict=False)] = ModelPurpose.CHAT
+    protocol: Annotated[ModelProtocol, Field(strict=False)] = (
+        ModelProtocol.OPENAI_CHAT_COMPLETIONS
+    )
     base_url: BaseUrl
     api_key: ApiKey
     model_name: ModelName
@@ -85,6 +100,14 @@ class ModelTestRequest(CamelModel):
 
     _check_secret = field_validator("api_key")(_validate_secret)
     _check_parameters = field_validator("parameters")(_validate_parameters)
+
+    @model_validator(mode="after")
+    def check_profile_kind(self) -> Self:
+        if self.purpose not in {ModelPurpose.CHAT, ModelPurpose.LEARNING}:
+            raise ValueError("unsupported user profile purpose")
+        if self.protocol != ModelProtocol.OPENAI_CHAT_COMPLETIONS:
+            raise ValueError("unsupported user profile protocol")
+        return self
 
 
 class ModelProfileUpdate(CamelModel):
