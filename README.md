@@ -20,7 +20,7 @@
 | 后端 | Python 3.12 + FastAPI |
 | 业务数据库与文档事实数据库 | PostgreSQL 16（pgvector 镜像） |
 | 文档原文存储 | MinIO |
-| 检索 | Elasticsearch 8.15（BM25 + 向量混合检索） |
+| 检索 | Elasticsearch 8.15（BM25 + 向量混合检索，IK 中文分词） |
 | 解析、切分、Embedding、LLM、前端 | 实现时再选型，并写入对应技术方案文档 |
 
 PostgreSQL 是业务和文档事实的来源，保存用户、课程、文档元数据、切分文本、对话与记忆；Elasticsearch 是可重建的派生检索索引；MinIO 保存不可变原文。
@@ -60,6 +60,7 @@ flowchart LR
 │   └── tests/
 ├── courseware/              # 经授权随项目保存的真实课件
 ├── deploy/compose.infra.yml # PostgreSQL + Elasticsearch + MinIO
+├── deploy/elasticsearch/    # 带 IK 中文分词的 ES 镜像
 ├── AGENTS.md                # 开发规范
 ├── requirements.txt
 └── .env.example
@@ -79,8 +80,11 @@ uv pip install -r requirements.txt
 # 准备配置，填写 POSTGRES_PASSWORD、ELASTICSEARCH_PASSWORD、MINIO_ACCESS_KEY / MINIO_SECRET_KEY
 cp .env.example .env
 
-# 启动 PostgreSQL、Elasticsearch、MinIO；首次缺少固定镜像时先执行 pull
-docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env pull --policy always
+# 构建带 IK 中文分词插件的 Elasticsearch 镜像
+docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env build elasticsearch
+
+# 首次缺少 PostgreSQL / MinIO 镜像时先拉取，然后启动基础设施
+docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env pull --policy always postgres minio
 docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env up -d
 
 # 启动 API（开发热更新）
@@ -103,6 +107,10 @@ docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env stop
 ```bash
 .venv/bin/python -m pytest -q
 ```
+
+### Elasticsearch 中文分词
+
+`deploy/elasticsearch/Dockerfile` 基于官方 Elasticsearch 8.15.3 镜像，构建时安装 IK 中文分词插件（`analysis-ik`），最终镜像名为 `elasticsearch:8.15.3-IK`。索引 mapping 可使用 `ik_smart` / `ik_max_word` analyzer。修改 Dockerfile 后重新执行 `docker compose ... build elasticsearch` 和 `up -d` 即可重建容器。
 
 ## 技术方案文档
 

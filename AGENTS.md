@@ -16,7 +16,7 @@
 - 后端：Python 3.12 + FastAPI。
 - 业务数据库与文档事实数据库：PostgreSQL 16（pgvector 镜像）。
 - 文档原文：MinIO。
-- 检索：Elasticsearch 8.15（BM25 + 向量）。
+- 检索：Elasticsearch 8.15（BM25 + 向量），中文分词使用 IK 插件（`analysis-ik`）；镜像由 `deploy/elasticsearch/Dockerfile` 构建。
 - 本地基础设施由 `deploy/compose.infra.yml` 启动，应用直接运行在宿主机。
 - 解析、切分、Embedding、LLM、前端等其他技术在实际开发时选型，并把结论写进对应技术方案文档。
 
@@ -47,6 +47,7 @@ backend/app/core/        # 配置与共享基础设施
 backend/app/api/         # HTTP 路由
 backend/tests/           # 必要测试
 deploy/compose.infra.yml # PostgreSQL + Elasticsearch + MinIO
+deploy/elasticsearch/    # 带 IK 中文分词的 Elasticsearch 镜像
 courseware/              # 经授权的课件数据
 docs/                    # 功能技术方案（实现后添加）
 ```
@@ -61,6 +62,7 @@ uv venv .venv --seed
 uv pip install -r requirements.txt
 
 # 启动基础设施
+docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env build elasticsearch
 docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env up -d
 
 # 启动 API
