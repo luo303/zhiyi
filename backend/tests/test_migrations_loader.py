@@ -7,7 +7,7 @@ from app.db.migrate import MIGRATIONS_DIR, MigrationError, load_migrations
 
 def test_real_migrations_load_in_order() -> None:
     migrations = load_migrations()
-    assert [migration.version for migration in migrations] == [1, 2, 3, 4]
+    assert [migration.version for migration in migrations] == [1, 2, 3, 4, 5]
     assert all(migration.up_sql.strip() for migration in migrations)
 
 

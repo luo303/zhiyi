@@ -133,3 +133,50 @@ def stream_chat_completion(
         raise
     except httpx2.HTTPError as exc:
         raise ChatProviderError("无法连接对话模型服务") from exc
+
+
+def complete_chat_completion(
+    *,
+    base_url: str,
+    api_key: str,
+    model: str,
+    messages: Sequence[dict[str, str]],
+    max_tokens: int,
+) -> str:
+    """Return one non-streaming answer; used by background memory extraction."""
+    endpoint = chat_completions_url(base_url)
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    payload = {
+        "model": model,
+        "messages": list(messages),
+        "stream": False,
+        "max_tokens": max_tokens,
+    }
+    timeout = httpx2.Timeout(connect=10.0, read=120.0, write=30.0, pool=10.0)
+    try:
+        with httpx2.Client(timeout=timeout) as client:
+            response = client.post(endpoint, headers=headers, json=payload)
+    except httpx2.HTTPError as exc:
+        raise ChatProviderError("无法连接对话模型服务") from exc
+    if response.status_code >= 400:
+        raise ChatProviderError(_provider_error(response.status_code, response.content))
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise ChatProviderError("对话模型返回了无法解析的数据") from exc
+    error = _json_error(data)
+    if error is not None:
+        raise ChatProviderError(f"对话模型返回错误：{error}" if error else "对话模型返回错误")
+    choices = data.get("choices") if isinstance(data, dict) else None
+    if not isinstance(choices, list) or not choices:
+        raise ChatProviderError("对话模型没有返回内容")
+    choice = choices[0] if isinstance(choices[0], dict) else {}
+    message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
+    content = message.get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise ChatProviderError("对话模型没有返回内容")
+    return content
