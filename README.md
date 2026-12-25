@@ -2,7 +2,7 @@
 
 以课程资料为事实边界的课程问答助手，实训/演示项目。
 
-> **当前状态（2026-12-26）：MVP、长期记忆与首次检索评测已完成。** 已打通注册登录、课程、文档上传到 MinIO、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PostgreSQL 切片事实与 Elasticsearch 混合检索、每课程多会话、BYOK 对话模型、SSE 流式回答、引用映射、跨会话长期记忆和 React 前端；并基于全部 9 份授权课件建立了 40 题/84 条证据的 RAG 检索黄金集与可复现评测脚本。
+> **当前状态（2026-12-26）：MVP、长期记忆与检索评测（v1/v2）已完成。** 已打通注册登录、课程、文档上传到 MinIO、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PostgreSQL 切片事实与 Elasticsearch 混合检索、每课程多会话、BYOK 对话模型、SSE 流式回答、引用映射、跨会话长期记忆和 React 前端；并基于全部 9 份授权课件建立了 v1 40 题基线，扩充到 v2 120 题（含不可回答题）的 RAG 检索黄金集与可复现评测脚本。
 >
 > 暂不包含：复习卡/小测、智能组件页面、OCR、文档版本与删除、持久化后台任务。
 
@@ -87,7 +87,7 @@ flowchart LR
 │   ├── compose.infra.yml
 │   └── elasticsearch/  # Elasticsearch + IK Dockerfile
 ├── courseware/         # 经授权的课件样例
-├── docs/               # 技术方案与评测报告（mvp.md、memory.md、retrieval-eval.md）
+├── docs/               # 技术方案与评测报告（mvp.md、memory.md、retrieval-eval.md、retrieval-eval-v2.md）
 ├── AGENTS.md
 └── requirements.txt
 ```
@@ -167,7 +167,7 @@ ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q
 cd frontend && npm run build
 ```
 
-集成测试用假的 Embedding 和 LLM 替身（包括记忆提炼的非流式模型响应），不会调用真实模型额度。当前全量测试为 49 passed（单元测试 34 passed、15 skipped）。检索评测默认只校验黄金集；真实 Embedding 评测方法与结果见 [docs/retrieval-eval.md](docs/retrieval-eval.md)。
+集成测试用假的 Embedding 和 LLM 替身（包括记忆提炼的非流式模型响应），不会调用真实模型额度。当前全量测试为 49 passed（单元测试 34 passed、15 skipped）。检索评测的版本索引、命令与结果见 [eval/README.md](eval/README.md)；v2 方法与完整分析见 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)。
 
 ### Elasticsearch 中文分词
 
@@ -175,24 +175,31 @@ cd frontend && npm run build
 
 ## 检索评测
 
-已基于 `courseware/` 全部 9 份授权课件（3 个数据集、717 个切片）建立首个检索黄金集：40 个问题、84 条证据章节，覆盖 6 份软件测试课件、1 份项目管理 PDF 和 2 份 EasyV 工程笔记。黄金集、评测器和结果在 [eval/](eval/)，方法与完整分析见 [docs/retrieval-eval.md](docs/retrieval-eval.md)。
+已建立两版黄金集与结果，版本索引、v1 文件 SHA-256 与命令见 [eval/README.md](eval/README.md)；v1 与 v2 文件均保留，后续版本不覆盖旧记录。
 
-2026-12-26 首次真实 Embedding 评测（`BAAI/bge-m3`，`candidate_k=20`、`top_k=8`、章节级命中）：
+- **v1 基线（保留）**：40 题、84 条证据，报告 [docs/retrieval-eval.md](docs/retrieval-eval.md)；[黄金集](eval/retrieval_golden.json)、[结果](eval/results/retrieval_eval.json)。
+- **v2 当前**：120 题 = v1 core 40 + 多跳/跨节 32 + 口语化 28 + 不可回答 20；100 题可回答、20 题不可回答、253 条 gold 证据。报告 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)；[黄金集](eval/retrieval_golden_v2.json)、[结果](eval/results/retrieval_eval_v2.json)。
+
+2026-12-26 v2 真实 Embedding 评测（可回答 100 题；`BAAI/bge-m3`，`candidate_k=20`、`top_k=8`、章节级命中）：
 
 | 模式 | Hit@1 | Hit@3 | Hit@5 | Hit@8 | MRR@8 | 证据召回@8 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 混合 BM25 + 向量 + RRF（当前线上） | 80.0% | 90.0% | 97.5% | 100% | 0.8662 | 98.75% |
-| 仅 BM25 | 70.0% | 92.5% | 97.5% | 97.5% | 0.8167 | 94.17% |
-| 仅向量 | 67.5% | 85.0% | 95.0% | 100% | 0.7935 | 96.25% |
+| 混合 BM25 + 向量 + RRF（当前线上） | 86.0% | 96.0% | 100% | 100% | 0.9140 | 92.52% |
+| 仅 BM25 | 78.0% | 97.0% | 99.0% | 99.0% | 0.8733 | 87.87% |
+| 仅向量 | 78.0% | 92.0% | 99.0% | 100% | 0.8628 | 92.82% |
 
-结论：混合召回保持最高 MRR 与证据覆盖；仅向量也有 100% top-8 命中，仅 BM25 在 1 道题上完全漏召回。EasyV 数据集的多跳/多证据题首次命中排名偏低，是后续 rerank/查询拆分要重点观察的场景。
+- v2 的 100 道可回答题在混合召回下 Hit@8 为 100%，但证据召回@8 为 92.52%（多跳/跨节 88.85%、口语化 87.80%）：top-8 找到至少一个证据锚点容易，找齐多证据仍不够。
+- v1 core 40 题在 v2 中混合 MRR 0.8683（v1 保存值 0.8662；`ev-01`/`ev-03` 有 1 位排名波动）、证据召回 98.75%，说明基线基本可复现；v1 原始文件未改。
+- 20 道不可回答题：三种模式 top-8 非空率均 100%，当前检索没有弃答阈值；探索性 top-1 向量余弦 AUC=1.0，阈值 0.60 在这批远负例上可全拒且保留全部可回答题，但不可回答题偏易，不能直接作为生产阈值。
 
 ```bash
-# 只校验黄金集（不联网、不创建资源）
-PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval.py
+# v2 校验 / 完整评测（真实 Embedding + 临时 PostgreSQL/ES/MinIO，结束后自动清理）
+PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval_v2.py
+PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval_v2.py --run
 
-# 完整评测：真实 Embedding + 临时 PostgreSQL/ES/MinIO 资源，结束后自动清理
-PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval.py --run
+# v1 基线（保留，可重现）
+# 重跑 v1 时显式输出到新文件，避免覆盖保留的基线结果
+PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval.py --run --output eval/results/retrieval_eval_v1_rerun.json
 ```
 
 评测不调用对话 LLM，也不修改开发库中的用户数据。
@@ -208,12 +215,12 @@ PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval.py --run
 - 每个用户只保存一份对话模型配置，没有多模型 Profile。
 - 尚未实现复习卡、智能组件页面、文档删除/版本管理、课程删除、会话删除。
 - 记忆提炼尚未用真实第三方对话模型做端到端手测；自动化测试用假响应覆盖协议调用与解析/校验链路，真实模型对 JSON 格式和证据原句的遵循度需用实际 provider 观察。
-- 检索评测当前为 40 题/84 条证据的章节级召回集，easy 题占 15 道、hard 仅 3 道；尚未覆盖答案级正确性、引用忠实度、不可回答问题和多轮查询，结论不宜外推到更大语料。见 [docs/retrieval-eval.md](docs/retrieval-eval.md)。
+- 检索评测 v2 为 120 题（100 可回答 / 20 不可回答）、253 条 gold 证据的章节级召回集；不可回答题偏跨数据集/课外远负例，top1 余弦阈值分析是同集探索性结果，答案正确性、引用忠实度、拒答质量和多轮查询仍未评测，结论不宜外推到更大语料。见 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)。
 - 前端目前通过 Vite 开发代理访问 API；生产部署所需的静态文件服务/反向代理尚未配置。
 
 ## 开发规范
 
-开发规范、提交要求和技术方案文档规则见 [AGENTS.md](AGENTS.md)；基础 MVP 技术方案见 [docs/mvp.md](docs/mvp.md)，长期记忆技术方案见 [docs/memory.md](docs/memory.md)，检索评测报告见 [docs/retrieval-eval.md](docs/retrieval-eval.md)。
+开发规范、提交要求和技术方案文档规则见 [AGENTS.md](AGENTS.md)；基础 MVP 技术方案见 [docs/mvp.md](docs/mvp.md)，长期记忆技术方案见 [docs/memory.md](docs/memory.md)，检索评测报告见 [docs/retrieval-eval.md](docs/retrieval-eval.md)（v1 基线）和 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)（v2 当前）。
 
 ## 课件资料
 
