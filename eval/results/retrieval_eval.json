@@ -1,0 +1,2223 @@
+{
+  "config": {
+    "embedding_model": "BAAI/bge-m3",
+    "embedding_dimensions": 1024,
+    "retrieval_candidate_k": 20,
+    "retrieval_top_k": 8,
+    "ks": [
+      1,
+      3,
+      5,
+      8
+    ],
+    "relevance": "a retrieved chunk is relevant when document_title and locator match a gold evidence section",
+    "modes": {
+      "hybrid_rrf": "product search_hybrid: ES BM25 + kNN, RRF top-k",
+      "bm25_only": "ES BM25 only, top-k",
+      "vector_only": "ES kNN only, top-k"
+    }
+  },
+  "metrics": {
+    "overall": {
+      "hybrid_rrf": {
+        "queries": 40,
+        "gold_spans": 84,
+        "mrr@8": 0.8662,
+        "evidence_recall@8": 0.9875,
+        "hit@1": {
+          "count": 32,
+          "rate": 0.8
+        },
+        "hit@3": {
+          "count": 36,
+          "rate": 0.9
+        },
+        "hit@5": {
+          "count": 39,
+          "rate": 0.975
+        },
+        "hit@8": {
+          "count": 40,
+          "rate": 1.0
+        }
+      },
+      "bm25_only": {
+        "queries": 40,
+        "gold_spans": 84,
+        "mrr@8": 0.8167,
+        "evidence_recall@8": 0.9417,
+        "hit@1": {
+          "count": 28,
+          "rate": 0.7
+        },
+        "hit@3": {
+          "count": 37,
+          "rate": 0.925
+        },
+        "hit@5": {
+          "count": 39,
+          "rate": 0.975
+        },
+        "hit@8": {
+          "count": 39,
+          "rate": 0.975
+        }
+      },
+      "vector_only": {
+        "queries": 40,
+        "gold_spans": 84,
+        "mrr@8": 0.7935,
+        "evidence_recall@8": 0.9625,
+        "hit@1": {
+          "count": 27,
+          "rate": 0.675
+        },
+        "hit@3": {
+          "count": 34,
+          "rate": 0.85
+        },
+        "hit@5": {
+          "count": 38,
+          "rate": 0.95
+        },
+        "hit@8": {
+          "count": 40,
+          "rate": 1.0
+        }
+      }
+    },
+    "by_dataset": {
+      "easyv-engineering": {
+        "hybrid_rrf": {
+          "queries": 8,
+          "gold_spans": 35,
+          "mrr@8": 0.7333,
+          "evidence_recall@8": 0.9375,
+          "hit@1": {
+            "count": 5,
+            "rate": 0.625
+          },
+          "hit@3": {
+            "count": 6,
+            "rate": 0.75
+          },
+          "hit@5": {
+            "count": 7,
+            "rate": 0.875
+          },
+          "hit@8": {
+            "count": 8,
+            "rate": 1.0
+          }
+        },
+        "bm25_only": {
+          "queries": 8,
+          "gold_spans": 35,
+          "mrr@8": 0.7292,
+          "evidence_recall@8": 0.9583,
+          "hit@1": {
+            "count": 4,
+            "rate": 0.5
+          },
+          "hit@3": {
+            "count": 8,
+            "rate": 1.0
+          },
+          "hit@5": {
+            "count": 8,
+            "rate": 1.0
+          },
+          "hit@8": {
+            "count": 8,
+            "rate": 1.0
+          }
+        },
+        "vector_only": {
+          "queries": 8,
+          "gold_spans": 35,
+          "mrr@8": 0.7333,
+          "evidence_recall@8": 0.875,
+          "hit@1": {
+            "count": 5,
+            "rate": 0.625
+          },
+          "hit@3": {
+            "count": 6,
+            "rate": 0.75
+          },
+          "hit@5": {
+            "count": 7,
+            "rate": 0.875
+          },
+          "hit@8": {
+            "count": 8,
+            "rate": 1.0
+          }
+        }
+      },
+      "software-project-management": {
+        "hybrid_rrf": {
+          "queries": 12,
+          "gold_spans": 22,
+          "mrr@8": 0.9028,
+          "evidence_recall@8": 1.0,
+          "hit@1": {
+            "count": 10,
+            "rate": 0.8333
+          },
+          "hit@3": {
+            "count": 12,
+            "rate": 1.0
+          },
+          "hit@5": {
+            "count": 12,
+            "rate": 1.0
+          },
+          "hit@8": {
+            "count": 12,
+            "rate": 1.0
+          }
+        },
+        "bm25_only": {
+          "queries": 12,
+          "gold_spans": 22,
+          "mrr@8": 0.8611,
+          "evidence_recall@8": 0.9167,
+          "hit@1": {
+            "count": 9,
+            "rate": 0.75
+          },
+          "hit@3": {
+            "count": 12,
+            "rate": 1.0
+          },
+          "hit@5": {
+            "count": 12,
+            "rate": 1.0
+          },
+          "hit@8": {
+            "count": 12,
+            "rate": 1.0
+          }
+        },
+        "vector_only": {
+          "queries": 12,
+          "gold_spans": 22,
+          "mrr@8": 0.8125,
+          "evidence_recall@8": 1.0,
+          "hit@1": {
+            "count": 8,
+            "rate": 0.6667
+          },
+          "hit@3": {
+            "count": 11,
+            "rate": 0.9167
+          },
+          "hit@5": {
+            "count": 12,
+            "rate": 1.0
+          },
+          "hit@8": {
+            "count": 12,
+            "rate": 1.0
+          }
+        }
+      },
+      "software-testing": {
+        "hybrid_rrf": {
+          "queries": 20,
+          "gold_spans": 27,
+          "mrr@8": 0.8975,
+          "evidence_recall@8": 1.0,
+          "hit@1": {
+            "count": 17,
+            "rate": 0.85
+          },
+          "hit@3": {
+            "count": 18,
+            "rate": 0.9
+          },
+          "hit@5": {
+            "count": 20,
+            "rate": 1.0
+          },
+          "hit@8": {
+            "count": 20,
+            "rate": 1.0
+          }
+        },
+        "bm25_only": {
+          "queries": 20,
+          "gold_spans": 27,
+          "mrr@8": 0.825,
+          "evidence_recall@8": 0.95,
+          "hit@1": {
+            "count": 15,
+            "rate": 0.75
+          },
+          "hit@3": {
+            "count": 17,
+            "rate": 0.85
+          },
+          "hit@5": {
+            "count": 19,
+            "rate": 0.95
+          },
+          "hit@8": {
+            "count": 19,
+            "rate": 0.95
+          }
+        },
+        "vector_only": {
+          "queries": 20,
+          "gold_spans": 27,
+          "mrr@8": 0.8063,
+          "evidence_recall@8": 0.975,
+          "hit@1": {
+            "count": 14,
+            "rate": 0.7
+          },
+          "hit@3": {
+            "count": 17,
+            "rate": 0.85
+          },
+          "hit@5": {
+            "count": 19,
+            "rate": 0.95
+          },
+          "hit@8": {
+            "count": 20,
+            "rate": 1.0
+          }
+        }
+      }
+    }
+  },
+  "failures": [],
+  "query_results": [
+    {
+      "id": "ev-01",
+      "dataset_id": "easyv-engineering",
+      "question": "支付宝回调和定时补偿几乎同时确认同一笔 PAYING 订单时，系统如何保证只有一方推进订单、避免重复履约？",
+      "type": "scenario",
+      "difficulty": "hard",
+      "gold": [
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：① 订单状态机"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：② CAS 乐观锁"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：② CAS 乐观锁"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：② CAS 乐观锁"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：③ Redis 分布式锁"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：③ Redis 分布式锁"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 5,
+          "mrr@8": 0.2,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": false,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 0.8333333333333334,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 5,
+          "mrr@8": 0.2,
+          "evidence_recall@8": 0.8333333333333334,
+          "hit@1": false,
+          "hit@3": false,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "ev-02",
+      "dataset_id": "easyv-engineering",
+      "question": "支付宝回调接口公网可达，系统如何避免伪造、篡改或重放回调造成资损？",
+      "type": "scenario",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：⑩ 回调安全模型"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：⑩ 回调安全模型"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：⑩ 回调安全模型"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "ev-03",
+      "dataset_id": "easyv-engineering",
+      "question": "确认收款后，系统如何把'改订单状态 + 发 sku-sell 消息'可靠地交给下游履约？消息丢失或重复时分别靠什么兜底？",
+      "type": "procedure",
+      "difficulty": "hard",
+      "gold": [
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：④ 数据库事务"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：④ 数据库事务"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：⑦ 可靠投递三件套"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：⑦ 可靠投递三件套"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：⑦ 可靠投递三件套"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：⑧ 消费幂等"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 6,
+          "mrr@8": 0.16666666666666666,
+          "evidence_recall@8": 0.5,
+          "hit@1": false,
+          "hit@3": false,
+          "hit@5": false,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 3,
+          "mrr@8": 0.3333333333333333,
+          "evidence_recall@8": 0.8333333333333334,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 6,
+          "mrr@8": 0.16666666666666666,
+          "evidence_recall@8": 0.5,
+          "hit@1": false,
+          "hit@3": false,
+          "hit@5": false,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "ev-04",
+      "dataset_id": "easyv-engineering",
+      "question": "定时补偿任务和超时关单分别如何判定要处理的订单？它们在三时钟机制里各承担什么角色？",
+      "type": "comparison",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：⑪ 定时补偿任务"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：⑪ 定时补偿任务"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：⑫ 超时关单"
+        },
+        {
+          "document": "19.EasyV订单支付链路.md",
+          "locator": "章节：⑫ 超时关单"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "ev-05",
+      "dataset_id": "easyv-engineering",
+      "question": "多端共享智能体的两条 WebSocket 连接 WS-A 与 WS-B 在职责上怎么分工？断线后任务为什么不中断？",
+      "type": "comparison",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：两条 WS 的职责分工"
+        },
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：两条 WS 的职责分工"
+        },
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：两条 WS 的职责分工"
+        },
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：两条 WS 的职责分工"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "ev-06",
+      "dataset_id": "easyv-engineering",
+      "question": "多端共享智能体的房间号是如何生成的？手机扫码共享的到底是什么，移动端凭什么准入？",
+      "type": "scenario",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：1. 房间制：会话即房间，扫码即共享"
+        },
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：1. 房间制：会话即房间，扫码即共享"
+        },
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：1. 房间制：会话即房间，扫码即共享"
+        },
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：1. 房间制：会话即房间，扫码即共享"
+        },
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：1. 房间制：会话即房间，扫码即共享"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "ev-07",
+      "dataset_id": "easyv-engineering",
+      "question": "智能体对话的模型配置有哪三层来源？为什么切换模型厂商只需换 (baseURL, apiKey, model) 三元组而不用改调用代码？",
+      "type": "concept",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：3. 模型动态配置：三层来源 → ChatOpenAI 统一出口"
+        },
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：4. 协议收敛"
+        },
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：easyv-ai 智能体对话链路 · 回顾笔记"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 0.6666666666666666,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "ev-08",
+      "dataset_id": "easyv-engineering",
+      "question": "手机端在接收 AI 流式回复时断线，重连后系统如何把漏掉的消息补回来？补发窗口有多大，补不回来怎么办？",
+      "type": "scenario",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：3. 断线补发"
+        },
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：3. 断线补发"
+        },
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：3. 断线补发"
+        },
+        {
+          "document": "25.EasyV多端实时共享智能体架构.md",
+          "locator": "章节：3. 断线补发"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "pm-01",
+      "dataset_id": "software-project-management",
+      "question": "IEEE-12207 如何定义“过程”？在项目管理中，“过程”又是如何定义的，每个过程包含哪些要素？",
+      "type": "terminology",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 3 页"
+        },
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 58 页"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 3,
+          "mrr@8": 0.3333333333333333,
+          "evidence_recall@8": 0.5,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "pm-02",
+      "dataset_id": "software-project-management",
+      "question": "某项目需求模糊且变化较快，团队考虑采用瀑布模型，是否合适？瀑布模型在阶段执行上有哪些特点？",
+      "type": "scenario",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 12 页"
+        },
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 13 页"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "pm-03",
+      "dataset_id": "software-project-management",
+      "question": "快速原型模型与增量模型在确定需求和向用户交付产品方面有什么不同？",
+      "type": "comparison",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 16 页"
+        },
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 19 页"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 3,
+          "mrr@8": 0.3333333333333333,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 0.5,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 4,
+          "mrr@8": 0.25,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": false,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "pm-04",
+      "dataset_id": "software-project-management",
+      "question": "某大型项目风险较高，团队希望每轮迭代都开展风险分析并建立原型，应选择哪种过程模型？该模型每个周期包含哪些步骤，主要适用于什么项目？",
+      "type": "scenario",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 22 页"
+        },
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 24 页"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "pm-05",
+      "dataset_id": "software-project-management",
+      "question": "Rational 统一过程（RUP）包括哪四个阶段？各阶段的主要任务是什么？",
+      "type": "procedure",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 27 页"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "pm-06",
+      "dataset_id": "software-project-management",
+      "question": "Scrum 团队中的产品负责人、Scrum 主管和开发团队分别承担什么职责？",
+      "type": "concept",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 34 页"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "pm-07",
+      "dataset_id": "software-project-management",
+      "question": "Scrum 的每日站会要达到什么目标？通常持续多久，会上不适合做什么？团队成员需要回答哪三个问题？",
+      "type": "procedure",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 37 页"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "pm-08",
+      "dataset_id": "software-project-management",
+      "question": "在项目范围管理中，创建工作分解结构（WBS）属于哪个过程组？它的定义是什么？",
+      "type": "concept",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 88 页"
+        },
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 92 页"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "pm-09",
+      "dataset_id": "software-project-management",
+      "question": "项目网络图中某活动的总浮动时间为 0，它能被推迟吗？这与关键路径有什么关系？",
+      "type": "scenario",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 120 页"
+        },
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 127 页"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "pm-10",
+      "dataset_id": "software-project-management",
+      "question": "某项目在检查点时 PV=600 万元、EV=550 万元、AC=650 万元。请计算进度偏差 SV、成本偏差 CV、进度绩效指数 SPI 和成本绩效指数 CPI，并判断项目当前的进度和成本状态。",
+      "type": "scenario",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 186 页"
+        },
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 187 页"
+        },
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 188 页"
+        },
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 189 页"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "pm-11",
+      "dataset_id": "software-project-management",
+      "question": "某项目团队为应对关键人员流失风险，决定与外部供应商签订备份服务合同，把该风险转移给第三方。这属于哪种风险应对策略？课件列出的风险应对策略还有哪些？",
+      "type": "scenario",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 206 页"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "pm-12",
+      "dataset_id": "software-project-management",
+      "question": "CMMI 成熟度等级中，管理级（L2）和定义级（L3）在过程管理和过程可见性上分别有什么特点？",
+      "type": "comparison",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 251 页"
+        },
+        {
+          "document": "课件(1).pdf",
+          "locator": "第 253 页"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-01",
+      "dataset_id": "software-testing",
+      "question": "软件测试中的错误（error）、缺陷（fault）和失效（failure）是什么关系？",
+      "type": "concept",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "01软件测试概述.pptx",
+          "locator": "第 38 张幻灯片"
+        },
+        {
+          "document": "01软件测试概述.pptx",
+          "locator": "第 39 张幻灯片"
+        },
+        {
+          "document": "01软件测试概述.pptx",
+          "locator": "第 40 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-02",
+      "dataset_id": "software-testing",
+      "question": "静态测试和动态测试的区别是什么？",
+      "type": "comparison",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "01软件测试概述.pptx",
+          "locator": "第 29 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-03",
+      "dataset_id": "software-testing",
+      "question": "测试与调试各自负责什么？两者有什么区别？",
+      "type": "comparison",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "01软件测试概述.pptx",
+          "locator": "第 36 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-04",
+      "dataset_id": "software-testing",
+      "question": "一份测试计划需要回答哪些关键问题？",
+      "type": "procedure",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "01软件测试概述.pptx",
+          "locator": "第 47 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-05",
+      "dataset_id": "software-testing",
+      "question": "本课程贯穿讲解测试方法时使用了哪四个例子？",
+      "type": "concept",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "02实例介绍.pptx",
+          "locator": "第 2 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-06",
+      "dataset_id": "software-testing",
+      "question": "NextDate 中判断闰年的两种流程逻辑有什么不同？为什么把条件拆开的写法更好？",
+      "type": "comparison",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "02实例介绍.pptx",
+          "locator": "第 35 张幻灯片"
+        },
+        {
+          "document": "02实例介绍.pptx",
+          "locator": "第 36 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 8,
+          "mrr@8": 0.125,
+          "evidence_recall@8": 0.5,
+          "hit@1": false,
+          "hit@3": false,
+          "hit@5": false,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-07",
+      "dataset_id": "software-testing",
+      "question": "佣金问题的规格说明为什么被认为不清晰？",
+      "type": "scenario",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "02实例介绍.pptx",
+          "locator": "第 45 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-08",
+      "dataset_id": "software-testing",
+      "question": "边界值测试的基本原理和基本思想是什么？",
+      "type": "concept",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "03边界值测试.pptx",
+          "locator": "第 14 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-09",
+      "dataset_id": "software-testing",
+      "question": "边界值分析里的普通边界值测试、健壮性测试、最坏情况测试和健壮最坏情况测试有什么区别？各自会产生多少个用例？",
+      "type": "comparison",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "03边界值测试.pptx",
+          "locator": "第 32 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 4,
+          "mrr@8": 0.25,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": false,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 4,
+          "mrr@8": 0.25,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": false,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 4,
+          "mrr@8": 0.25,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": false,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-10",
+      "dataset_id": "software-testing",
+      "question": "哪些类型的输入条件适合做传统边界值分析，哪些不适合？",
+      "type": "concept",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "03边界值测试.pptx",
+          "locator": "第 11 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 5,
+          "mrr@8": 0.2,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": false,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": null,
+          "mrr@8": 0.0,
+          "evidence_recall@8": 0.0,
+          "hit@1": false,
+          "hit@3": false,
+          "hit@5": false,
+          "hit@8": false
+        },
+        "vector_only": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-11",
+      "dataset_id": "software-testing",
+      "question": "某系统有 3 个相互独立的输入变量，如果既要考虑多个变量同时处于合法边界、又不加入非法输入，应采用哪种边界测试方法？",
+      "type": "scenario",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "03边界值测试.pptx",
+          "locator": "第 33 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-12",
+      "dataset_id": "software-testing",
+      "question": "决策表由哪些基本部分组成？条件桩、条件项、动作桩、动作项和规则分别表示什么？",
+      "type": "terminology",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "05-决策表测试.pptx",
+          "locator": "第 9 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 4,
+          "mrr@8": 0.25,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": false,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-13",
+      "dataset_id": "software-testing",
+      "question": "构造决策表的步骤是什么？生成后还要检查哪些性质？",
+      "type": "procedure",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "05-决策表测试.pptx",
+          "locator": "第 19 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-14",
+      "dataset_id": "software-testing",
+      "question": "决策表方法适用于哪些情况？为什么佣金问题不适合用决策表分析？",
+      "type": "comparison",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "05-决策表测试.pptx",
+          "locator": "第 55 张幻灯片"
+        },
+        {
+          "document": "05-决策表测试.pptx",
+          "locator": "第 53 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-15",
+      "dataset_id": "software-testing",
+      "question": "语句覆盖的具体要求是什么？为什么说它是“最弱的覆盖”？",
+      "type": "concept",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "06逻辑覆盖&路径测试.pptx",
+          "locator": "第 14 张幻灯片"
+        },
+        {
+          "document": "06逻辑覆盖&路径测试.pptx",
+          "locator": "第 15 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-16",
+      "dataset_id": "software-testing",
+      "question": "条件组合覆盖和路径覆盖各自要求覆盖什么？",
+      "type": "comparison",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "06逻辑覆盖&路径测试.pptx",
+          "locator": "第 22 张幻灯片"
+        },
+        {
+          "document": "06逻辑覆盖&路径测试.pptx",
+          "locator": "第 23 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 4,
+          "mrr@8": 0.25,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": false,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-17",
+      "dataset_id": "software-testing",
+      "question": "用基路径法设计测试用例需要经过哪些步骤？",
+      "type": "procedure",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "06逻辑覆盖&路径测试.pptx",
+          "locator": "第 62 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-18",
+      "dataset_id": "software-testing",
+      "question": "数据流测试关注什么？它主要用于发现哪些定义/引用异常缺陷？",
+      "type": "concept",
+      "difficulty": "easy",
+      "gold": [
+        {
+          "document": "07数据流测试.pptx",
+          "locator": "第 4 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 2,
+          "mrr@8": 0.5,
+          "evidence_recall@8": 1.0,
+          "hit@1": false,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-19",
+      "dataset_id": "software-testing",
+      "question": "什么是定义清除路径（dc-path）？为什么不是定义清除的定义-使用路径是潜在有问题的地方？",
+      "type": "concept",
+      "difficulty": "medium",
+      "gold": [
+        {
+          "document": "07数据流测试.pptx",
+          "locator": "第 15 张幻灯片"
+        },
+        {
+          "document": "07数据流测试.pptx",
+          "locator": "第 16 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    },
+    {
+      "id": "st-20",
+      "dataset_id": "software-testing",
+      "question": "全定义测试、全计算使用测试、全谓词使用测试、全使用测试和全定义-使用测试的覆盖要求有什么不同？",
+      "type": "comparison",
+      "difficulty": "hard",
+      "gold": [
+        {
+          "document": "07数据流测试.pptx",
+          "locator": "第 62 张幻灯片"
+        }
+      ],
+      "modes": {
+        "hybrid_rrf": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "bm25_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        },
+        "vector_only": {
+          "first_relevant_rank": 1,
+          "mrr@8": 1.0,
+          "evidence_recall@8": 1.0,
+          "hit@1": true,
+          "hit@3": true,
+          "hit@5": true,
+          "hit@8": true
+        }
+      }
+    }
+  ],
+  "generated_at": "2026-12-25T16:06:49.674275+00:00",
+  "duration_seconds": 78.2,
+  "corpus": {
+    "easyv-engineering": {
+      "documents": [
+        {
+          "filename": "19.EasyV订单支付链路.md",
+          "document_id": 1,
+          "chunk_count": 25
+        },
+        {
+          "filename": "25.EasyV多端实时共享智能体架构.md",
+          "document_id": 2,
+          "chunk_count": 41
+        }
+      ],
+      "chunks": 66,
+      "queries": 8
+    },
+    "software-project-management": {
+      "documents": [
+        {
+          "filename": "课件(1).pdf",
+          "document_id": 3,
+          "chunk_count": 256
+        }
+      ],
+      "chunks": 256,
+      "queries": 12
+    },
+    "software-testing": {
+      "documents": [
+        {
+          "filename": "01软件测试概述.pptx",
+          "document_id": 4,
+          "chunk_count": 70
+        },
+        {
+          "filename": "02实例介绍.pptx",
+          "document_id": 5,
+          "chunk_count": 71
+        },
+        {
+          "filename": "03边界值测试.pptx",
+          "document_id": 6,
+          "chunk_count": 54
+        },
+        {
+          "filename": "05-决策表测试.pptx",
+          "document_id": 7,
+          "chunk_count": 59
+        },
+        {
+          "filename": "06逻辑覆盖&路径测试.pptx",
+          "document_id": 8,
+          "chunk_count": 76
+        },
+        {
+          "filename": "07数据流测试.pptx",
+          "document_id": 9,
+          "chunk_count": 65
+        }
+      ],
+      "chunks": 395,
+      "queries": 20
+    }
+  },
+  "golden_set": "eval/retrieval_golden.json"
+}

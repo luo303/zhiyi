@@ -1,0 +1,879 @@
+{
+  "version": 1,
+  "created_at": "2026-12-25",
+  "description": "知忆课程资料 RAG 检索召回黄金测评集。每个问题标注一个或多个黄金证据章节（PPT 幻灯片、PDF 页或 Markdown 章节）及来源原文片段；检索命中标准为命中切片所在 document 与 locator 同时属于该题的 gold 证据。",
+  "annotation": {
+    "method": "基于课件解析文本由 Agent Team 标注、Lead 复核，脚本校验证据为源章节连续原文",
+    "relevance_unit": "document + locator (slide/page/section)",
+    "gold_hit_definition": "top-k 中任意一个切片的 document_title 与 locator 同时匹配 gold 证据即算命中"
+  },
+  "courseware_manifests": [
+    "courseware/software-testing/manifest.json",
+    "courseware/software-project-management/manifest.json",
+    "courseware/easyv-engineering/manifest.json"
+  ],
+  "datasets": [
+    {
+      "dataset_id": "software-testing",
+      "title": "软件测试",
+      "manifest": "courseware/software-testing/manifest.json",
+      "queries": [
+        {
+          "id": "st-01",
+          "question": "软件测试中的错误（error）、缺陷（fault）和失效（failure）是什么关系？",
+          "answer": "错误是人的错误行为或判断，可能把缺陷引入需求、设计、代码、配置或数据；缺陷是工作产品中的问题，被执行且满足触发条件时可能造成可观察的失效；失效是系统执行时实际行为与规定要求或合理预期不一致。有缺陷不一定每次失效，同一失效也可能对应多个根因。",
+          "type": "concept",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "01软件测试概述.pptx",
+              "locator": "第 38 张幻灯片",
+              "slide": 38,
+              "evidence": "错误(error) 人的错误行为或判断； 发生在人的需求分析、设计、编码、配置或操作活动中； 任何角色都可能犯错； 可能后果：错误可能把缺陷引入需求、设计、代码、配置或数据"
+            },
+            {
+              "document": "01软件测试概述.pptx",
+              "locator": "第 39 张幻灯片",
+              "slide": 39,
+              "evidence": "缺陷(fault) 工作产品中的问题，是错误的结果，是错误的表现，是导致系统失败的条件； 存在在需求、设计、代码、配置、测试数据或文档等工作产品中； 与要求或合理期望不一致，可通过评审或动态测试发现； 与失效关系：缺陷被执行且满足触发条件时，可能造成可观察的失效"
+            },
+            {
+              "document": "01软件测试概述.pptx",
+              "locator": "第 40 张幻灯片",
+              "slide": 40,
+              "evidence": "失效(failure)（动态错误） 系统执行时，实际行为与规定要求或合理预期不一致 可表现为页面、接口、日志、数据或外部设备的异常行为 有缺陷不一定每次失效；同一失效也可能对应多个根因"
+            }
+          ]
+        },
+        {
+          "id": "st-02",
+          "question": "静态测试和动态测试的区别是什么？",
+          "answer": "静态测试不运行被测对象，通过评审需求、设计和代码发现歧义、遗漏与不一致；动态测试运行被测对象，在规定条件下执行软件、比较实际结果与预期结果，并记录失效、证据与剩余风险。",
+          "type": "comparison",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "01软件测试概述.pptx",
+              "locator": "第 29 张幻灯片",
+              "slide": 29,
+              "evidence": "静态测试 Static testing 不运行被测对象 • 评审需求、设计和代码 • 发现歧义、遗漏与不一致 • 缺陷越早发现，修复成本通常越低 动态测试 Dynamic testing 运行被测对象 • 在规定条件下执行软件 • 比较实际结果与预期结果 • 记录失效、证据与剩余风险"
+            }
+          ]
+        },
+        {
+          "id": "st-03",
+          "question": "测试与调试各自负责什么？两者有什么区别？",
+          "answer": "测试负责评价对象与质量，设计并执行检查、比较实际与预期、报告缺陷与风险；调试负责定位与消除原因，复现并分析失败、找到根因并修改、验证修复未引入新问题。",
+          "type": "comparison",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "01软件测试概述.pptx",
+              "locator": "第 36 张幻灯片",
+              "slide": 36,
+              "evidence": "测试与调试 测试发现问题，调试定位并修复原因 测试 Testing 评价对象与质量 • 设计并执行检查 • 比较实际与预期 • 报告缺陷与风险 调试 Debugging 定位与消除原因 • 复现并分析失败 • 找到根因并修改 • 验证修复未引入新问题"
+            }
+          ]
+        },
+        {
+          "id": "st-04",
+          "question": "一份测试计划需要回答哪些关键问题？",
+          "answer": "需要回答六个问题：测什么（范围与风险）、为什么测（质量目标）、怎样测（策略与技术）、谁来测（角色与责任）、何时完成（进度与里程碑）、何时停止（入口、出口标准）。",
+          "type": "procedure",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "01软件测试概述.pptx",
+              "locator": "第 47 张幻灯片",
+              "slide": 47,
+              "evidence": "计划回答六个关键问题 测什么 范围与风险 为什么测 质量目标 怎样测 策略与技术 谁来测 角色与责任 何时完成 进度与里程碑 何时停止 入口、出口标准"
+            }
+          ]
+        },
+        {
+          "id": "st-05",
+          "question": "本课程贯穿讲解测试方法时使用了哪四个例子？",
+          "answer": "三角形问题、NextDate、佣金问题和 SATM 系统；其中前三个例子给出了用于结构性测试的伪代码实现。",
+          "type": "concept",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "02实例介绍.pptx",
+              "locator": "第 2 张幻灯片",
+              "slide": 2,
+              "evidence": "在测试技术的讲解中，将通篇采用四个例子描述各种测试方法。这四个例子是： 三角形问题(测试界的一个古老例子)；逻辑比较复杂的函数， NextDate； 有代表性的MIS测试，这里叫做佣金问题。 SATM系统 这四个例子合在一起，可说明测试工艺师会遇到的大多数问题。对于结构性测试，给出前三个例子的伪代码实现。"
+            }
+          ]
+        },
+        {
+          "id": "st-06",
+          "question": "NextDate 中判断闰年的两种流程逻辑有什么不同？为什么把条件拆开的写法更好？",
+          "answer": "前一种写法把两个条件揉在一起，第一处分支的“否”其实包含多种情况，逻辑不太清楚；后一种写法把条件拆成“能否被 4 整除 → 能否被 100 整除 → 能否被 400 整除”，逻辑更清楚，结构清晰会提升可测试性。",
+          "type": "comparison",
+          "difficulty": "medium",
+          "notes": "第35、36页原文由流程图解析而来，证据只采用页面上的结论性文字。",
+          "gold": [
+            {
+              "document": "02实例介绍.pptx",
+              "locator": "第 35 张幻灯片",
+              "slide": 35,
+              "evidence": "判断闰年（逻辑不太清楚） 把两个条件揉在一起，第一处分支的“否”其实包含了多种情况"
+            },
+            {
+              "document": "02实例介绍.pptx",
+              "locator": "第 36 张幻灯片",
+              "slide": 36,
+              "evidence": "判断闰年（逻辑比较清楚） 把条件拆开： 能否被4整除 → 能否被100整除 → 能否被400整除 结构清晰会提升可测试性。"
+            }
+          ]
+        },
+        {
+          "id": "st-07",
+          "question": "佣金问题的规格说明为什么被认为不清晰？",
+          "answer": "因为开发人员并不清楚：若销售商在一个月内未售出一支完整的步枪，或出售的枪机、枪托和枪管至少有一类超过额定数量时，应该如何处理。",
+          "type": "scenario",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "02实例介绍.pptx",
+              "locator": "第 45 张幻灯片",
+              "slide": 45,
+              "evidence": "实际上规格说明并不清晰，因为开发人员并不清楚若销售商在一个月内未售出一支完整的步枪或出售的枪机、枪托和枪管至少有一类超过额定数量，该如何处理."
+            }
+          ]
+        },
+        {
+          "id": "st-08",
+          "question": "边界值测试的基本原理和基本思想是什么？",
+          "answer": "基本原理是错误更可能出现在输入变量的极值附近；基本思想是选择输入或输出变量的极值、略低于或略高于极值来设计测试用例。",
+          "type": "concept",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "03边界值测试.pptx",
+              "locator": "第 14 张幻灯片",
+              "slide": 14,
+              "evidence": "基本思想：选择输入或输出变量的极值、略低于或略高于极值设计测试用例。 基本原理：错误更可能出现在输入变量的极值附近"
+            }
+          ]
+        },
+        {
+          "id": "st-09",
+          "question": "边界值分析里的普通边界值测试、健壮性测试、最坏情况测试和健壮最坏情况测试有什么区别？各自会产生多少个用例？",
+          "answer": "从两个维度区分：是否一次只动一个变量、是否让多个变量同时组合；是否只测合法边界、是否加入非法边界。普通边界值测试只测合法边界且一次只动一个变量（4n+1）；最坏情况测试只测合法边界但组合多个变量（5ⁿ）；健壮性边界值测试加入非法边界且一次只动一个变量（6n+1）；健壮最坏情况测试加入非法边界并组合多个变量（7ⁿ）。",
+          "type": "comparison",
+          "difficulty": "medium",
+          "notes": "第32页表格用 4n+1、6n+1 与 5ⁿ、7ⁿ 表示四类方法的用例数；第29页原文的上标在解析文本中显示为 5n。",
+          "gold": [
+            {
+              "document": "03边界值测试.pptx",
+              "locator": "第 32 张幻灯片",
+              "slide": 32,
+              "evidence": "四种边界测试方法对比 比较维度 | 一次只动一个变量 | 多个变量同时组合 只测合法边界 | 普通边界值测试 4n+1 | 最坏情况 5ⁿ 加入非法边界 | 健壮性边界值测试 6n+1 | 健壮最坏情况 7ⁿ 判断方法时，只问两件事：是否测非法值？是否测组合边界？"
+            }
+          ]
+        },
+        {
+          "id": "st-10",
+          "question": "哪些类型的输入条件适合做传统边界值分析，哪些不适合？",
+          "answer": "适合具有明确上下界的数值型或有序变量、能确定边界值及其邻近值且变量相对独立的条件；不适合布尔变量、无序的类别变量以及不存在明确邻近关系的离散变量。",
+          "type": "concept",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "03边界值测试.pptx",
+              "locator": "第 11 张幻灯片",
+              "slide": 11,
+              "evidence": "边界值分析适用于： ✓具有明确上下界的数值型或有序变量 ✓能确定边界值及其邻近值 ✓变量相对独立 边界值分析不适用于： ✗布尔变量 ✗无序的类别变量 ✗不存在明确邻近关系的离散变量"
+            }
+          ]
+        },
+        {
+          "id": "st-11",
+          "question": "某系统有 3 个相互独立的输入变量，如果既要考虑多个变量同时处于合法边界、又不加入非法输入，应采用哪种边界测试方法？",
+          "answer": "应采用最坏情况测试（C），因为合法边界加上多变量同时组合对应最坏情况测试。",
+          "type": "scenario",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "03边界值测试.pptx",
+              "locator": "第 33 张幻灯片",
+              "slide": 33,
+              "evidence": "某系统有3个相互独立的输入变量，需要考虑多个变量同时处于合法边界，但不考虑非法输入，应选择哪种方法？ A. 普通边界值分析 B. 健壮性测试 C. 最坏情况测试 D. 健壮最坏情况测试 备注：答案：C。合法边界 + 多变量组合 = 最坏情况测试。"
+            }
+          ]
+        },
+        {
+          "id": "st-12",
+          "question": "决策表由哪些基本部分组成？条件桩、条件项、动作桩、动作项和规则分别表示什么？",
+          "answer": "决策表由条件桩、条件项、动作桩、动作项和规则组成。条件桩列出所有判断条件；条件项给出每条规则中条件的取值（Y/N/—）；动作桩列出所有可能动作；动作项表示当前规则要执行的动作（通常用 × 表示）；规则由一列条件项加一列动作项构成，可转化为一条业务场景和测试用例。",
+          "type": "terminology",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "05-决策表测试.pptx",
+              "locator": "第 9 张幻灯片",
+              "slide": 9,
+              "evidence": "组成部分 | 含义 | 在测试中的作用 条件桩 | 列出所有判断条件 | 对应输入条件或业务前提 条件项 | 每条规则中条件的取值 | Y / N / — 动作桩 | 列出所有可能动作 | 对应系统输出或处理结果 动作项 | 当前规则要执行的动作 | 通常用 × 表示 规则 | 一列条件项 + 一列动作项 | 一条业务场景，可转化为测试用例"
+            }
+          ]
+        },
+        {
+          "id": "st-13",
+          "question": "构造决策表的步骤是什么？生成后还要检查哪些性质？",
+          "answer": "依次列出所有条件桩、列出所有动作桩、填入条件项、填入动作项，然后产生决策表并化简；生成和化简过程中要检查完备性、无冗余性和一致性。",
+          "type": "procedure",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "05-决策表测试.pptx",
+              "locator": "第 19 张幻灯片",
+              "slide": 19,
+              "evidence": "列出所有条件桩：哪些条件会影响系统行为 列出所有动作桩：系统可能采取哪些处理 填入条件项Condition Entry：每条规则下条件取值 填入动作项Action Entry：每条规则对应动作 产生决策表并化简：检查完备性、无冗余性和一致性"
+            }
+          ]
+        },
+        {
+          "id": "st-14",
+          "question": "决策表方法适用于哪些情况？为什么佣金问题不适合用决策表分析？",
+          "answer": "决策表适用于 If-then-else 逻辑很突出、输入变量之间存在逻辑关系、涉及输入变量子集的计算、输入与输出之间存在因果关系以及圈复杂度很高等情况；佣金问题只有很少的决策逻辑，得到的测试用例与等价类测试用例一样，因此不适于用决策表分析。",
+          "type": "comparison",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "05-决策表测试.pptx",
+              "locator": "第 55 张幻灯片",
+              "slide": 55,
+              "evidence": "决策表技术适用于以下情况： If-then-else逻辑很突出 输入变量之间存在逻辑关系 涉及输入变量子集的计算 输入与输出之间存在因果关系 很高的圈复杂度"
+            },
+            {
+              "document": "05-决策表测试.pptx",
+              "locator": "第 53 张幻灯片",
+              "slide": 53,
+              "evidence": "佣金问题 四 决策表 不适于用决策表分析方法 只有很少的决策逻辑 得到的测试用例与等价类测试用例一样"
+            }
+          ]
+        },
+        {
+          "id": "st-15",
+          "question": "语句覆盖的具体要求是什么？为什么说它是“最弱的覆盖”？",
+          "answer": "语句覆盖要求每一可执行语句至少执行一次；但它是“最弱的覆盖”，难以发现程序中的错误：可能没有测试到路径 abd，无法发现判定错误（如把“与”写成“或”），也无法发现条件错误（如 X>1 实际应为 X>0）。",
+          "type": "concept",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "06逻辑覆盖&路径测试.pptx",
+              "locator": "第 14 张幻灯片",
+              "slide": 14,
+              "evidence": "每一可执行语句至少执行一次。"
+            },
+            {
+              "document": "06逻辑覆盖&路径测试.pptx",
+              "locator": "第 15 张幻灯片",
+              "slide": 15,
+              "evidence": "缺点：语句覆盖是“最弱的覆盖”， 它难以发现程序中的错误。 ①程序中存在一条x的值未发生 改变的路径abd没有测试。 ②它无法发现判定的错误，比如 第一个判定条件也许应该是 “或”，而不是“与”。 ③无法发现条件的错误， 比如第二个判断中的条件X>1，也许事实上应该是X>0。"
+            }
+          ]
+        },
+        {
+          "id": "st-16",
+          "question": "条件组合覆盖和路径覆盖各自要求覆盖什么？",
+          "answer": "条件组合覆盖要求每个判定表达式中条件的各种可能组合都至少执行一次；路径覆盖要求程序中每条可能的路径都至少执行一次，若图中有环，则每个环至少执行一次。",
+          "type": "comparison",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "06逻辑覆盖&路径测试.pptx",
+              "locator": "第 22 张幻灯片",
+              "slide": 22,
+              "evidence": "每个判定表达式中条件的各种可能组合都至少执行一次。"
+            },
+            {
+              "document": "06逻辑覆盖&路径测试.pptx",
+              "locator": "第 23 张幻灯片",
+              "slide": 23,
+              "evidence": "程序中每条可能的路径都至少执行一次。若图中有环，则每个环至少执行一次。"
+            }
+          ]
+        },
+        {
+          "id": "st-17",
+          "question": "用基路径法设计测试用例需要经过哪些步骤？",
+          "answer": "依次为：从程序得到程序图；把程序图转换为 DD-路径图；计算圈复杂度；确定基路径集合（选择一个具有尽可能多判断节点的基线路径，再回溯基线路径依次“翻转”每个判断点）；最后对应路径给出测试用例。",
+          "type": "procedure",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "06逻辑覆盖&路径测试.pptx",
+              "locator": "第 62 张幻灯片",
+              "slide": 62,
+              "evidence": "1、从程序得到程序图 2、程序图转换为DD-路径图 3、计算圈复杂度 4、确定基路径集合 选择一个基线路径，对应某个“正常案例”程序执行，使得该路径具有尽可能多的判断节点 重新回溯基线路径，依次“翻转”每个判断点 5、对应路径给出测试用例"
+            }
+          ]
+        },
+        {
+          "id": "st-18",
+          "question": "数据流测试关注什么？它主要用于发现哪些定义/引用异常缺陷？",
+          "answer": "数据流测试关注变量接收值（定义点）和使用（或引用）这些值（使用点）的路径，是结构性测试方法的一种；它主要用于发现变量被定义但从未使用、使用未被定义的变量、变量在使用前被定义两次等定义/引用异常缺陷。",
+          "type": "concept",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "07数据流测试.pptx",
+              "locator": "第 4 张幻灯片",
+              "slide": 4,
+              "evidence": "数据流测试指关注变量接收值(点)和使用（或引用）这些值(点)的路径，是结构性测试方法的一种。 变量被定义，但从来没有使用（引用）； 所使用的变量没有被定义； 变量在使用之前被定义两次；"
+            }
+          ]
+        },
+        {
+          "id": "st-19",
+          "question": "什么是定义清除路径（dc-path）？为什么不是定义清除的定义-使用路径是潜在有问题的地方？",
+          "answer": "定义清除路径是关于变量 v 的、具有最初和最终节点 DEF(v,m) 和 USE(v,n) 的 PATHS(P) 中的路径，且该路径中没有其他节点是 v 的定义节点；不是定义清除的定义-使用路径，是潜在有问题的地方。",
+          "type": "concept",
+          "difficulty": "medium",
+          "notes": "第15页 du-path 定义中的变量符号在解析文本中缺失，因此只采用 dc-path 定义与第16页结论作为证据。",
+          "gold": [
+            {
+              "document": "07数据流测试.pptx",
+              "locator": "第 15 张幻灯片",
+              "slide": 15,
+              "evidence": "定义清除路径（dc-path）相当于传递的概念 关于变量v的定义-清除路径是具有最初和最终节点DEF(v,m)和USE(v,n)的PATHS(P)中的路径，使得该路径中没有其他节点是v的定义节点。"
+            },
+            {
+              "document": "07数据流测试.pptx",
+              "locator": "第 16 张幻灯片",
+              "slide": 16,
+              "evidence": "不是定义清除的定义-使用路径，是潜在有问题的地方。"
+            }
+          ]
+        },
+        {
+          "id": "st-20",
+          "question": "全定义测试、全计算使用测试、全谓词使用测试、全使用测试和全定义-使用测试的覆盖要求有什么不同？",
+          "answer": "全定义测试要求覆盖变量的所有定义，并覆盖定义到使用（计算使用或谓词使用）的至少一条子路径；全计算使用测试和全谓词使用测试同样要求覆盖所有变量的定义，并分别要求从定义到计算使用、谓词使用的自由子路径至少覆盖一次；全使用测试要求覆盖从每个定义到其每个使用的所有子路径，但同一类型的使用有多条子路径时只需挑选一条；全定义-使用测试则要求定义到使用（计算使用和谓词使用）的所有子路径，同一类型的使用有多条子路径时都要覆盖。",
+          "type": "comparison",
+          "difficulty": "hard",
+          "notes": "第62页对全使用测试先写“所有子路径”，随后补充“同一类型的使用只需挑选其中一条”；答案按补充说明区分全使用测试与全定义-使用测试。",
+          "gold": [
+            {
+              "document": "07数据流测试.pptx",
+              "locator": "第 62 张幻灯片",
+              "slide": 62,
+              "evidence": "全定义测试 变量所有的定义都要被覆盖到，变量定义到使用（计算使用或谓词使用）的至少一条子路径要被覆盖 全计算使用测试 要求所有变量的定义都覆盖，从定义到其计算使用的自由子路径至少覆盖一次 全谓词使用测试 要求所有变量的定义都覆盖，从定义到其谓词使用的自由子路径至少覆盖一次 全使用测试 要求覆盖变量从每个定义到它的每个使用的所有子路径（例如当定义到计算使用有两条路径时，全使用只需要测试其中一条路径即可) 定义到一种类型的使用有多条子路径时，只需要挑选其中的一条 全定义-使用测试 变量定义到使用（计算使用和谓词使用）的所有子路径 定义到一种类型的使用有多条子路径时，多条子路径都需要覆盖到"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "dataset_id": "software-project-management",
+      "title": "软件项目管理",
+      "manifest": "courseware/software-project-management/manifest.json",
+      "queries": [
+        {
+          "id": "pm-01",
+          "question": "IEEE-12207 如何定义“过程”？在项目管理中，“过程”又是如何定义的，每个过程包含哪些要素？",
+          "answer": "IEEE-12207 将过程定义为将输入转化为输出的一组相互关联或交互的活动；项目管理中的过程是为完成预定的产品、成果或服务而执行的一系列相互关联的行动和活动，每个过程都有各自的输入、工具和技术以及相应输出。",
+          "type": "terminology",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 3 页",
+              "page": 3,
+              "evidence": "IEEE-12207定义“过程”是将输入转化为输出 的一组相互关联或交互的活动。"
+            },
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 58 页",
+              "page": 58,
+              "evidence": "◆ 过程是为完成预定的产品、成果或服务而执行的一系列相 互关联的行动和活动。每个过程都有各自的输入、工具和 技术以及相应输出。"
+            }
+          ],
+          "notes": "第 3 页 IEEE-12207 定义前有 PPT 项目符号字形，evidence 从“IEEE-12207”起摘录，避免混入非文字符号。"
+        },
+        {
+          "id": "pm-02",
+          "question": "某项目需求模糊且变化较快，团队考虑采用瀑布模型，是否合适？瀑布模型在阶段执行上有哪些特点？",
+          "answer": "不合适；瀑布模型要求相邻阶段严格顺序执行、上一阶段的变换结果是下一阶段的输入，每个阶段都要进行阶段性评审，确认后才能转入下一阶段；课件明确指出它不适合需求模糊及需求变化较快的系统。",
+          "type": "scenario",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 12 页",
+              "page": 12,
+              "evidence": "◆阶段间的顺序性和依赖性 ◆ 相邻两个阶段有因果关系，要求严格顺序执行 ◆ 上一阶段的变换结果是下一阶段变换的输入 ◆ 每个阶段都要进行阶段性评审，确认后转下一阶段"
+            },
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 13 页",
+              "page": 13,
+              "evidence": "◆瀑布模型的缺点 ◆不适合需求模糊及需求变化较快的系统"
+            }
+          ]
+        },
+        {
+          "id": "pm-03",
+          "question": "快速原型模型与增量模型在确定需求和向用户交付产品方面有什么不同？",
+          "answer": "快速原型模型强调尽快建造原型系统，用原型获知用户的真正需求，需求确定后原型将被抛弃，适用于需求确定性不高的系统；增量模型则把软件产品作为一系列增量构件来设计、实现、集成和测试，分批逐步向用户提交，每次提交满足用户需求子集的构件，直到交付满足全部需求的完整产品。",
+          "type": "comparison",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 16 页",
+              "page": 16,
+              "evidence": "快速原型的本质是“快速”。开发人员应该尽可能快地 建造出原型系统，以加速软件开发过程，节约软件开发成本。 原型的用途是获知用户的真正需求，一旦需求确定了，原型 将被抛弃。 适用于需求确定性不高的系统开发。"
+            },
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 19 页",
+              "page": 19,
+              "evidence": "◆ 把软件产品作为一系列的增量构件来设计、实现、 集成和测试。开发时分批逐步向用户提交产品，每 次提交一个满足用户需求子集的增量构件，直到最 后一次得到满足用户全部需求的完整产品为止。"
+            }
+          ]
+        },
+        {
+          "id": "pm-04",
+          "question": "某大型项目风险较高，团队希望每轮迭代都开展风险分析并建立原型，应选择哪种过程模型？该模型每个周期包含哪些步骤，主要适用于什么项目？",
+          "answer": "应选择螺旋模型；螺旋模型每个周期包括计划、风险分析、建立原型和用户评审四个步骤，主要适用于高风险的大规模项目。",
+          "type": "scenario",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 22 页",
+              "page": 22,
+              "evidence": "使用原型及其他方法来尽量降低风险。是结合瀑布模 型与快速原型模型演变而成。 螺旋模型的每一个周期都包括计划、风险分析、建立 原型和用户评审4个步骤。每迭代一次，过程完成一个周 期，软件开发前进一个层次，系统生成一个新的版本。"
+            },
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 24 页",
+              "page": 24,
+              "evidence": "螺旋模型主要适用于高风险的大 规模项目"
+            }
+          ],
+          "notes": "第 24 页“大/规模项目”跨行，evidence 保留空白规范化后的词间空格。"
+        },
+        {
+          "id": "pm-05",
+          "question": "Rational 统一过程（RUP）包括哪四个阶段？各阶段的主要任务是什么？",
+          "answer": "RUP 包括初始阶段、细化阶段、构造阶段和移交阶段：初始阶段定义最终产品视图、业务模型并确定系统范围；细化阶段设计及确定系统体系结构、制定工作计划及资源要求；构造阶段构造产品并继续演进需求、体系结构和计划直至产品提交；移交阶段把产品提交给用户使用。",
+          "type": "procedure",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 27 页",
+              "page": 27,
+              "evidence": "1. 初始阶段（Inception） • 定义最终产品视图、业务模型并确定系统范围。 2. 细化阶段（Elaboration） • 设计及确定系统的体系结构，制定工作计划及资源要求。 3. 构造阶段（Construction） • 构造产品并继续演进需求、体系结构、计划直至产品提交。 4. 移交阶段（Transition） • 把产品提交给用户使用。"
+            }
+          ]
+        },
+        {
+          "id": "pm-06",
+          "question": "Scrum 团队中的产品负责人、Scrum 主管和开发团队分别承担什么职责？",
+          "answer": "产品负责人定义和维护产品待办事项表（Product Backlog），负责最大化产品以及 Scrum 团队的工作价值，代表利益相关者的利益；Scrum 主管确保 Scrum 团队遵循 Scrum 理论、实践和规则，通过指导和引导使团队更高效地创建高质量的产品；开发团队负责在每个冲刺结束时交付潜在可发布的“已完成”产品增量，且只有开发团队成员才能交付产品增量。",
+          "type": "concept",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 34 页",
+              "page": 34,
+              "evidence": "• 产品负责人（Product Owner）：定义和维护“产品待办 事项表（Product Backlog）”，负责最大化产品以及 Scrum团队的工作 价值，代表利益相关者的利益。 • Scrum主管（Scrum Master）：确保Scrum团队遵循 Scrum理论、 实践和规则，通过指导和引导，使Scrum团 队更加高效地创建高质量的产品。 • 开发团队（Development Team）：负责在每个冲刺 （Sprint）结 束，交付潜在可发布的“已完成”产品增量。 只有开发团队的成员才能交付产品增量。"
+            }
+          ]
+        },
+        {
+          "id": "pm-07",
+          "question": "Scrum 的每日站会要达到什么目标？通常持续多久，会上不适合做什么？团队成员需要回答哪三个问题？",
+          "answer": "站会的目标是促进信息在团队内共享与透明；每次 15 分钟左右，每天固定时间召开，不对问题进行深入讨论；团队成员需要回答三个问题：昨天完成了哪些事情、今天计划要做什么事情、是否遇到问题。",
+          "type": "procedure",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 37 页",
+              "page": 37,
+              "evidence": "• 每日Scrum站会 • 站会的目标是促进信息在团队内共享与透明。每次15分钟左 右，不对问题进行深入讨论，每天固定时间召开。 • 团队成员需要回答3个问题： • 昨天我完成了哪些事情 • 今天计划要做什么事情 • 是否遇到问题"
+            }
+          ]
+        },
+        {
+          "id": "pm-08",
+          "question": "在项目范围管理中，创建工作分解结构（WBS）属于哪个过程组？它的定义是什么？",
+          "answer": "创建工作分解结构属于规划过程组；它是把项目可交付成果和项目工作分解成较小的、更易于管理的组件的过程。",
+          "type": "concept",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 88 页",
+              "page": 88,
+              "evidence": "•定义范围 (规划过程组) •创建工作分解结构 (规划过程组) •核实范围 (监控过程组) •控制范围 (监控过程组) 项目范围管理"
+            },
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 92 页",
+              "page": 92,
+              "evidence": "◆创建工作分解结构（WBS）是把项目可交付成果和项目 工作分解成较小的、更易于管理的组件的过程。"
+            }
+          ]
+        },
+        {
+          "id": "pm-09",
+          "question": "项目网络图中某活动的总浮动时间为 0，它能被推迟吗？这与关键路径有什么关系？",
+          "answer": "不能；总浮动时间为 0 意味着该任务是关键路径上的一个环节，无法延迟；关键路径是一系列决定项目最早完成时间的活动，是项目网络图中最长的路径，并且有最少的浮动时间。",
+          "type": "scenario",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 120 页",
+              "page": 120,
+              "evidence": "◆ 关键路径是指一系列决定项目最早完成时间的活动。它 是项目网络图中最长的路径，并且有最少的浮动时间。"
+            },
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 127 页",
+              "page": 127,
+              "evidence": "• 总浮动时间（Total Float）：总浮动时间是任务在不影响 项目完成时间的前提下，可以延迟的最大时间。如果一项 任务的总浮动时间为0，那么意味着该任务是关键路径上 的一个环节，无法延迟。"
+            }
+          ]
+        },
+        {
+          "id": "pm-10",
+          "question": "某项目在检查点时 PV=600 万元、EV=550 万元、AC=650 万元。请计算进度偏差 SV、成本偏差 CV、进度绩效指数 SPI 和成本绩效指数 CPI，并判断项目当前的进度和成本状态。",
+          "answer": "SV = EV - PV = 550 - 600 = -50 万元（SV<0，进度落后）；CV = EV - AC = 550 - 650 = -100 万元（CV<0，成本超支）；SPI = EV/PV = 550/600 ≈ 0.92（SPI<1，进度落后）；CPI = EV/AC = 550/650 ≈ 0.85（CPI<1，成本超支）。",
+          "type": "scenario",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 186 页",
+              "page": 186,
+              "evidence": "◆ 进度偏差（Schedule Variance，SV）是测量进度绩效的 一种指标，表示为挣值与计划价值之差。SV = EV – PV ◆ 进度偏差是一种有用的指标，它是指在某个给定的时点， 项目进度是落后还是提前于进度基准。 ◆ SV>0 提前 ◆ SV=0 基准 ◆ SV<0 落后"
+            },
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 187 页",
+              "page": 187,
+              "evidence": "◆ 成本偏差（Cost Variance，CV）它是测量项目成本绩效 的一种指标。是某个给定时点的预算亏空或盈余量，表 示为挣值与实际成本之差。CV = EV – AC ◆ CV>0 盈余 ◆ CV=0 基准 ◆ CV<0 超支"
+            },
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 188 页",
+              "page": 188,
+              "evidence": "◆ 进度绩效指数（Schedule Performance Index，SPI）是 测量进度效率的一种指标，表示为挣值与计划价值之比。 SPI=EV/PV ◆ 它反映了项目团队利用时间的效率。 ◆ SPI<1 落后 ◆ SPI=1 基准 ◆ SPI>1 提前"
+            },
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 189 页",
+              "page": 189,
+              "evidence": "◆ 成本绩效指数（Cost Performance Index，CPI）是测量 预算资源的成本效率的一种指标，表示为挣值与实际成 本之比。CPI=EV/AC ◆ 用来测量已完成工作的成本效率。 ◆ CPI<1 超支 ◆ CPI=1 基准 ◆ CPI>1 盈余"
+            }
+          ],
+          "notes": "SPI、CPI 四舍五入保留两位小数；状态判断依据 SV、CV、SPI、CPI 与基准的比较规则。"
+        },
+        {
+          "id": "pm-11",
+          "question": "某项目团队为应对关键人员流失风险，决定与外部供应商签订备份服务合同，把该风险转移给第三方。这属于哪种风险应对策略？课件列出的风险应对策略还有哪些？",
+          "answer": "属于转移策略；风险应对还包括避免（采取措施避免风险发生）、减轻（采取措施降低风险发生的可能性或减轻风险的影响）和接受（不采取措施，让风险发生）。",
+          "type": "scenario",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 206 页",
+              "page": 206,
+              "evidence": "• 避免：在项目实施过程中，采取措施避免风险的发生。 • 转移：将风险转移给其他方。 • 减轻：采取措施来降低风险发生的可能性或减轻风险的影 响。 • 接受：不采取措施，让风险发生。"
+            }
+          ]
+        },
+        {
+          "id": "pm-12",
+          "question": "CMMI 成熟度等级中，管理级（L2）和定义级（L3）在过程管理和过程可见性上分别有什么特点？",
+          "answer": "管理级（L2）建立了基本的项目管理过程来跟踪费用、进度和功能特性，能重复早先类似应用项目取得的成功经验，过程里程碑是可见的；定义级（L3）已将软件管理和工程两方面的过程文档化、标准化并综合成组织的标准软件过程，所有项目使用经批准、剪裁的标准软件过程，过程内部是可见的。",
+          "type": "comparison",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 251 页",
+              "page": 251,
+              "evidence": "• 管理级 （L2） • 建立了基本的项目管理过程来跟踪费用、进度和功能特 性。制定了必要的过程纪律，能重复早先类似应用项目 取得的成功经验。 • 定义级 （L3） • 已将软件管理和工程两方面的过程文档化、标准化，并 综合成该组织的标准软件过程。所有项目均使用经批准、 剪裁的标准软件过程来开发和维护软件，软件产品的生 产在整个软件过程是可见的。"
+            },
+            {
+              "document": "课件(1).pdf",
+              "locator": "第 253 页",
+              "page": 253,
+              "evidence": "• Repeatable-管理级(2)：过程里程碑是可见的 • Defined-定义级(3)：过程内部是可见的"
+            }
+          ],
+          "notes": "第 251 页“生/产”跨行，evidence 保留空白规范化后的词间空格。"
+        }
+      ]
+    },
+    {
+      "dataset_id": "easyv-engineering",
+      "title": "EasyV 工程架构笔记",
+      "manifest": "courseware/easyv-engineering/manifest.json",
+      "queries": [
+        {
+          "id": "ev-01",
+          "question": "支付宝回调和定时补偿几乎同时确认同一笔 PAYING 订单时，系统如何保证只有一方推进订单、避免重复履约？",
+          "answer": "订单状态机定义 CANCELLED/UNPAID/PAYING/PAID 四态，PAYING 是唯一的不确定性地带；回调与补偿并发时，CAS 乐观锁把判断旧状态塞进 UPDATE 的 WHERE，通过 affected 让数据库裁决赢家，输家直接退出；Redis 分布式锁只防拥挤、不保正确，锁过期后的正确性最终靠 CAS 兜底。",
+          "type": "scenario",
+          "difficulty": "hard",
+          "gold": [
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：① 订单状态机",
+              "evidence": "- **怎么做**：`SalesOrderStatus` 四态——`CANCELLED(-1) / UNPAID(0) / PAYING(1) / PAID(2)`，定义在 `libs/easyv-orm`，三个服务共享同一份。**`PAYING` 是唯一的不确定性地带**：\"支付链接已发出但系统未确认收款\"。"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：② CAS 乐观锁",
+              "evidence": "- **解决什么**：回调与补偿并发确认同一单，防止重复履约（双份发货）。"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：② CAS 乐观锁",
+              "evidence": "- **本质**：把\"判断旧状态\"塞进 UPDATE 的 WHERE，让数据库裁决赢家。"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：② CAS 乐观锁",
+              "evidence": "if (affected == null || affected <= 0) return // 输家退出"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：③ Redis 分布式锁",
+              "evidence": "- **本质**：效率的门卫——只防拥挤，不保正确。"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：③ Redis 分布式锁",
+              "evidence": "- **选型与代价**：锁过期后两个流程可能同时在临界区——**正确性最终靠 CAS 兜底**，锁只是省力气。已知弱点：释放时不验身份。"
+            }
+          ],
+          "notes": "并发确认场景同时涉及状态机、CAS 与 Redis 锁三节，故列出多段必要证据；答案未超出所列证据。"
+        },
+        {
+          "id": "ev-02",
+          "question": "支付宝回调接口公网可达，系统如何避免伪造、篡改或重放回调造成资损？",
+          "answer": "采用触发器模式：回调全 body 只读 out_trade_no，金额与状态一概不信，收到回调只触发主动查询；必须回纯文本 success，否则会有 25 小时通知风暴；重复通知由锁 + CAS 吸收。由于回调参数不被使用，该模式结构上免疫伪造和篡改，攻击面从资损降级为浪费几次查询。",
+          "type": "scenario",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：⑩ 回调安全模型",
+              "evidence": "- **解决什么**：回调接口公网可达，面临伪造、篡改、重放三类攻击。"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：⑩ 回调安全模型",
+              "evidence": "- **怎么做**：触发器模式——全 body 只读 `out_trade_no`，金额状态一概不信，收到回调只触发主动查询；必须回纯文本 `success`，否则 25 小时通知风暴；重复通知由锁 + CAS 吸收。"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：⑩ 回调安全模型",
+              "evidence": "- **选型与代价**：对比教科书的\"验签用参数\"：触发器模式结构上免疫（参数不被使用），代价是每次回调多一次查询；攻击面从\"资损\"降级为\"浪费几次查询\"。"
+            }
+          ]
+        },
+        {
+          "id": "ev-03",
+          "question": "确认收款后，系统如何把'改订单状态 + 发 sku-sell 消息'可靠地交给下游履约？消息丢失或重复时分别靠什么兜底？",
+          "answer": "改状态和发消息放在同一个数据库事务里：publish 失败会回滚并由补偿任务兜底，publish 成功但提交失败会产生重复消息，由消费端幂等吸收。投递侧用 persistent: true（消息写盘）+ durable: true（队列写盘）+ 手动 ack + 死信队列覆盖生产→Broker、Broker 存储、Broker→消费三段丢失，投递语义选 at-least-once；重复消息由消费端三层幂等吸收（源头 CAS 防重、唯一约束/存在性检查、通用去重表，本项目靠业务天然唯一键省掉通用去重表），因此 at-least-once + 消费幂等 ≈ 事实上的 exactly-once。",
+          "type": "procedure",
+          "difficulty": "hard",
+          "gold": [
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：④ 数据库事务",
+              "evidence": "- **解决什么**：记账多步操作（改状态 + 发消息）不能做一半。"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：④ 数据库事务",
+              "evidence": "- **怎么做**：`entityManager.transaction(async m => ...)`，事务内必须用 `m.getRepository` 而非注入的 repo。两个失败方向：**publish 失败 → 回滚 → 补偿任务兜底；publish 成功但提交失败 → 重复消息 → 消费端幂等吸收**。"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：⑦ 可靠投递三件套",
+              "evidence": "- **解决什么**：生产→Broker、Broker 存储、Broker→消费三段都可能丢信，丢一条 = 一个用户付钱没到货。"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：⑦ 可靠投递三件套",
+              "evidence": "- **怎么做**：`persistent: true`（消息写盘）+ `durable: true`（队列写盘）+ **手动 ack + 死信队列**（处理失败不无限重投、不静默丢弃，转死信留存待人工）。"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：⑦ 可靠投递三件套",
+              "evidence": "- **选型与代价**：投递语义选 at-least-once（不丢、可能重复），重复的代价交给幂等。**at-least-once + 消费幂等 ≈ 事实上的 exactly-once**。"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：⑧ 消费幂等",
+              "evidence": "- **怎么做**：三层姿势——源头 CAS 防重（第一道闸）→ 唯一约束/存在性检查当闸门（模板、素材类）→ 通用去重表（`INSERT ... ON CONFLICT DO NOTHING RETURNING`，查重、标记、业务同一事务）。本项目靠\"业务天然有唯一键\"省掉了通用去重表。"
+            }
+          ],
+          "notes": "问题主线是确认收款到可靠履约，横跨事务、可靠投递与消费幂等三节；所列证据均为答案直接依据。"
+        },
+        {
+          "id": "ev-04",
+          "question": "定时补偿任务和超时关单分别如何判定要处理的订单？它们在三时钟机制里各承担什么角色？",
+          "answer": "定时补偿扫描 PAYING 且 updatedAt 早于 10 分钟的记录，查支付宝后做 CAS + 重发消息，兜底通知丢失和进程崩溃，把'该发生却没发生'的故障收敛掉；超时关单把 createdAt 满 24 小时 且 status ∈ (UNPAID, PAYING) 的订单批量置为 CANCELLED，清理僵尸单、过期报价和悬置状态。两者与 1 小时支付链接过期一起构成三时钟：1 小时收银台关门、10 分钟补偿窗口、24 小时死刑线。",
+          "type": "comparison",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：⑪ 定时补偿任务",
+              "evidence": "- **解决什么**：通知会丢、进程会崩，\"该发生却没发生\"的故障不会自己喊疼。"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：⑪ 定时补偿任务",
+              "evidence": "- **怎么做**：通用公式 = **扫描\"中间状态超时未推进\"的记录 + 重放幂等的收敛动作**。本项目：`PAYING 且 updatedAt 早于 10 分钟` → 查支付宝 → CAS + 重发消息。收敛动作与主路径共用，任务级锁 + 订单级锁双层防重。"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：⑫ 超时关单",
+              "evidence": "- **解决什么**：僵尸单堆积膨胀扫描名单、旧报价快照过期、状态永远悬置。"
+            },
+            {
+              "document": "19.EasyV订单支付链路.md",
+              "locator": "章节：⑫ 超时关单",
+              "evidence": "- **怎么做**：`createdAt 满 24 小时 且 status ∈ (UNPAID, PAYING)` 批量置 `CANCELLED`。三个时钟的交响：**1 小时**链接过期（收银台关门）、**10 分钟**补偿窗口（快的兑现）、**24 小时**死刑线（慢的清理）。"
+            }
+          ]
+        },
+        {
+          "id": "ev-05",
+          "question": "多端共享智能体的两条 WebSocket 连接 WS-A 与 WS-B 在职责上怎么分工？断线后任务为什么不中断？",
+          "answer": "WS-B /easyv-ai/agent 负责指令上行 + 点对点下行，承载 ai-agent-chat / component-chat / revoke / tool-result 上行及 tool-call、exclusive-message 回执下行，且 handleDisconnect 是空实现，所以断线不中断任务；WS-A /easyv-mps 仅广播下行，承载 broadcast-ai-agent-message 等房间事件，提供可靠投递（Stream 持久化 + 重连补发）。",
+          "type": "comparison",
+          "difficulty": "easy",
+          "gold": [
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：两条 WS 的职责分工",
+              "evidence": "||WS-B `/easyv-ai/agent`|WS-A `/easyv-mps`|"
+            },
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：两条 WS 的职责分工",
+              "evidence": "|方向|指令上行 + 点对点下行|仅广播下行|"
+            },
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：两条 WS 的职责分工",
+              "evidence": "|事件|`ai-agent-chat / component-chat / revoke / tool-result`；下行 `tool-call`、`exclusive-message` 回执|`broadcast-ai-agent-message` 等房间事件|"
+            },
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：两条 WS 的职责分工",
+              "evidence": "|特性|**断线不中断任务**（`handleDisconnect` 空实现）|可靠投递（Stream 持久化 + 重连补发）|"
+            }
+          ],
+          "notes": "证据为该节分工表表头与三行关键行，按列对应 WS-B / WS-A。"
+        },
+        {
+          "id": "ev-06",
+          "question": "多端共享智能体的房间号是如何生成的？手机扫码共享的到底是什么，移动端凭什么准入？",
+          "answer": "房间号由 GenerateRoomIdByType[RoomType.AI_AGENT](agent.id, sessionId) 生成，形如 easyvMpsRoom-ai_agent-{agentId}-{sessionId}；sessionId 由前端指定、存在即复用，二维码共享的就是它；移动端通过 ai_agent_mobile(enableMobile/mobileCode) 准入，权限为同空间或码匹配。",
+          "type": "scenario",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：1. 房间制：会话即房间，扫码即共享",
+              "evidence": "const roomId = GenerateRoomIdByType[RoomType.AI_AGENT](agent.id, sessionId)"
+            },
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：1. 房间制：会话即房间，扫码即共享",
+              "evidence": "// → easyvMpsRoom-ai_agent-{agentId}-{sessionId}"
+            },
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：1. 房间制：会话即房间，扫码即共享",
+              "evidence": "sessionId 由前端指定"
+            },
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：1. 房间制：会话即房间，扫码即共享",
+              "evidence": "存在即复用）→ 二维码共享的就是它；"
+            },
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：1. 房间制：会话即房间，扫码即共享",
+              "evidence": "移动端准入：`ai_agent_mobile(enableMobile/mobileCode)`，权限 = 同空间 **或** 码匹配"
+            }
+          ]
+        },
+        {
+          "id": "ev-07",
+          "question": "智能体对话的模型配置有哪三层来源？为什么切换模型厂商只需换 (baseURL, apiKey, model) 三元组而不用改调用代码？",
+          "answer": "模型配置有三层来源：请求级 DTO（relId+modelName）、实体级 DB（ai_agent.chatSpaceModelProviderId+chatModelName、大屏分享 aiAnalysis*）和平台级 config（agentDefaultModel/chatModel/guessQuestionModel/zhipu）。所有厂商都被收敛到 OpenAI /chat/completions，厂商差异压缩成 (baseURL, apiKey, model) 三元组，换厂商只需换三元组，SDK 路径靠配置存完整兼容根。",
+          "type": "concept",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：3. 模型动态配置：三层来源 → ChatOpenAI 统一出口",
+              "evidence": "① 请求级 DTO（ai-filter/ai-coding 传 `relId+modelName`）② 实体级 DB（`ai_agent.chatSpaceModelProviderId+chatModelName`、大屏分享配置 `aiAnalysis*`）③ 平台级 config（`agentDefaultModel/chatModel/guessQuestionModel/zhipu`）。"
+            },
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：4. 协议收敛",
+              "evidence": "- 全厂商 = OpenAI `/chat/completions`；换厂商 = 换三元组；SDK 路径靠\"配置存完整兼容根\"；"
+            },
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：easyv-ai 智能体对话链路 · 回顾笔记",
+              "evidence": "厂商差异被压缩成 `(baseURL, apiKey, model)` 三元组。"
+            }
+          ],
+          "notes": "按“配置来源 + 厂商协议收敛”组合两节证据，回答“换厂商为何只改配置”；未涉及该节技术债细节。"
+        },
+        {
+          "id": "ev-08",
+          "question": "手机端在接收 AI 流式回复时断线，重连后系统如何把漏掉的消息补回来？补发窗口有多大，补不回来怎么办？",
+          "answer": "设备重连（同 customSocketId）时按'① 补发 → ② reconnect Lua + join + 通知 → ③ 再补发'执行，用两次补发夹住 join 缝隙；sendMissMessage 先看 XINFO 头尾，offset 被裁或已追平则跳过，否则用 XRANGE 每批 100 条、按 roomIdSet+origin 过滤后直接 emit。补发窗口 = MAXLEN（ai_agent 1000 条）；断线太久补不回来时，前端自拉 DB 历史（aiAgentSessionMessage 是全量真相）。",
+          "type": "scenario",
+          "difficulty": "medium",
+          "gold": [
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：3. 断线补发",
+              "evidence": "重连（同 customSocketId）→"
+            },
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：3. 断线补发",
+              "evidence": "**① 补发 → ② reconnect Lua + join + 通知 → ③ 再补发**（双次补发夹住 join 缝隙）；"
+            },
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：3. 断线补发",
+              "evidence": "XINFO 头尾 → offset 被裁/已追平则跳 → XRANGE 每批 100 → 按 roomIdSet+origin 过滤 → 直 emit；"
+            },
+            {
+              "document": "25.EasyV多端实时共享智能体架构.md",
+              "locator": "章节：3. 断线补发",
+              "evidence": "- 窗口 = MAXLEN（ai_agent 1000 条）；断线太久补不回 → 前端自拉 DB 历史（`aiAgentSessionMessage` 是全量真相）。"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
