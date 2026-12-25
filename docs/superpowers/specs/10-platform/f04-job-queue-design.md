@@ -1,6 +1,6 @@
 # F04 PostgreSQL 持久任务与恢复技术方案
 
-- 状态：已批准待开发（2026-12-23）；尚未实现
+- 状态：T03 已在 `feature/f04-job-queue` 功能分支实现并完成本地 PostgreSQL 集成验证（2026-12-25）；待开发者创建 PR 合并
 - 日期：2026-12-23
 - 前置：F00/F01
 - 责任：平台/Worker 负责人
@@ -119,3 +119,14 @@ handler 按“步骤 + 稳定内容键”幂等：
 5. 删除/取消后不能发布索引、写入记忆或激活卡片。
 6. DB/ES/MinIO 中间步骤崩溃可由一致性任务收敛，无法收敛时停止受影响问答。
 7. 任务日志无密钥和完整敏感上下文。
+
+## 8. T03 实现与验证记录（2026-12-25）
+
+- 迁移 `0003_job_outbox` 新增 `job_tasks`（状态/租约字段一致性、尝试次数、作用域唯一约束与查询索引）和 `outbox_events`（外键到任务、generation/JSONB 约束、BEFORE UPDATE/DELETE 不可变触发器）；支持 downgrade 到 `0002_idempotency_records` 后重新升级。
+- `JobService.enqueue(tx, event, task)` 只使用调用方事务；先校验 owner/course 归属和事件/任务聚合一致性，再写任务与事件。重复 `(task_type, aggregate_id, idempotency_key)` 返回原任务且不新增事件；跨 owner/scope 复用被拒绝。
+- `claim_next` 使用短事务 `SELECT ... FOR UPDATE SKIP LOCKED`，只选择到期的 `PENDING/RETRY_WAIT` 或租约已过期的 `LEASED` 且 `attempts < max_attempts` 的任务；默认租约 60 秒、心跳 20 秒、最大 5 次尝试、退避上限 300 秒、抖动 5 秒，由 `Settings` 的 `JOB_*`/`WORKER_POLL_SECONDS` 提供。
+- `heartbeat` 以 `(id, lease_token, attempts, status='LEASED', lease_expires_at > now)` 原子续租；`commit_if_owner` 先以 `(id, lease_token, attempts)` 和可选 Outbox generation 条件消费租约并置 `SUCCEEDED`，再在同一事务调用 `apply(tx)`，失败由事务整体回滚。旧 Worker 提交返回 false 且不调用 `apply`。
+- 失败分类：`JobPermanentError` → `FAILED`；`JobRetryableError` → `RETRY_WAIT`，达到最大尝试次数转 `DEAD_LETTER`；`JobCancelledError`/`cancel` → `CANCELLED`；未注册任务类型为永久 `FAILED`（`UNREGISTERED_TASK_TYPE`）；未知异常只记固定 `HANDLER_ERROR`，不保存异常文本、payload 或密钥。`last_error_detail` 当前不写入。
+- `recover(now)` 仅将租约过期且已达最大尝试次数的任务标为 `DEAD_LETTER`/`LEASE_EXHAUSTED`；其余过期租约保留给 `claim_next` 接管。优雅停止在任务开始前释放租约并归还尝试次数，正在执行的短 handler 完成后再退出。
+- 固定注册表 `HANDLERS` 目前只注册无副作用的 `noop` 测试 handler；payload 校验拒绝敏感键（password/secret/token/api_key 等）、动态 import/handler 字段、非对象、超 16 KiB、单字符串超 4096 字符或超过 64 个键的内容。文档/记忆/复习等业务 handler 与 ES/MinIO 一致性修复仍由后续任务实现（`NOT_RUN`）。
+- 已验证（2026-12-25）：全量测试 `ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest -q` 结果为 `138 passed`，包含 T03 单元/契约/PostgreSQL 集成测试及真实 PG/ES/MinIO 能力探测；公开 OpenAPI 冻结契约无变化。完整部署、前端、文档解析/记忆/复习业务 handler 与真实模型调用仍为 `NOT_RUN`。

@@ -34,6 +34,14 @@ class Settings(BaseSettings):
     )
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
+    # Durable job/worker policy; all retry and lease constants live in settings.
+    job_lease_seconds: int = Field(default=60, ge=1, le=3600)
+    job_heartbeat_seconds: int = Field(default=20, ge=1, le=3600)
+    job_max_attempts: int = Field(default=5, ge=1, le=100)
+    job_backoff_cap_seconds: int = Field(default=300, ge=1, le=3600)
+    job_backoff_jitter_seconds: int = Field(default=5, ge=0, le=60)
+    worker_poll_seconds: float = Field(default=1.0, gt=0, le=60)
+
     zhi_yi_pg_port: int = Field(
         default=15432, ge=1, le=65535, alias="ZHIYI_PG_PORT"
     )
@@ -126,6 +134,10 @@ class Settings(BaseSettings):
             raise ConfigurationError("MODEL_CREDENTIAL_MASTER_KEY must be configured.")
         if not self.auth_origins:
             raise ConfigurationError("AUTH_ORIGINS is required.")
+        if self.job_heartbeat_seconds >= self.job_lease_seconds:
+            raise ConfigurationError(
+                "JOB_HEARTBEAT_SECONDS must be less than JOB_LEASE_SECONDS."
+            )
         for origin in self.auth_origins:
             url = urlsplit(origin)
             if self.app_env == "production" and url.scheme != "https":
