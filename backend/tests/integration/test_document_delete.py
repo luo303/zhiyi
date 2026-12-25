@@ -16,8 +16,9 @@ class FixedRandom:
         return 0.0
 
 
-def _upload_one(client, doc_helpers, course_id, name="讲义.md"):
-    response = doc_helpers.upload(client, course_id, [_md(name=name)])
+def _upload_one(client, doc_helpers, course_id, name="讲义.md", content=None):
+    files = [_md(name=name)] if content is None else [_md(name=name, content=content)]
+    response = doc_helpers.upload(client, course_id, files)
     assert response.status_code == 202, response.text
     item = response.json()["items"][0]
     return UUID(item["document_id"]), UUID(item["version_id"])
@@ -147,7 +148,13 @@ def test_delete_only_revokes_target_and_cleanup_tolerates_missing_objects(
     owner = documents_api("owner@example.org")
     course_id = doc_helpers.course(owner)
     first_document, first_version = _upload_one(owner, doc_helpers, course_id, "first.md")
-    second_document, second_version = _upload_one(owner, doc_helpers, course_id, "second.md")
+    second_document, second_version = _upload_one(
+        owner,
+        doc_helpers,
+        course_id,
+        "second.md",
+        content="# 第二课\n\n另一份课程笔记\n",
+    )
     doc_helpers.execute(
         owner,
         "UPDATE document_versions SET status='ACTIVE', activated_at=now() WHERE id=:id",

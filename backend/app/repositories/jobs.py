@@ -306,7 +306,14 @@ def recover_expired(db: Session, *, now: datetime) -> list[UUID]:
     return sorted(rows, key=str)
 
 
-def release_lease(db: Session, claim: ClaimedTask, *, now: datetime) -> bool:
+def release_lease(
+    db: Session,
+    claim: ClaimedTask,
+    *,
+    now: datetime,
+    next_attempt_at: datetime | None = None,
+) -> bool:
+    """Return an owned lease to PENDING without consuming an attempt."""
     released = db.scalar(
         text("""
             UPDATE job_tasks
@@ -315,7 +322,7 @@ def release_lease(db: Session, claim: ClaimedTask, *, now: datetime) -> bool:
                 lease_owner=NULL,
                 lease_token=NULL,
                 lease_expires_at=NULL,
-                next_attempt_at=:now,
+                next_attempt_at=:next_attempt_at,
                 updated_at=:now
             WHERE id=:id AND lease_token=:lease_token AND attempts=:attempts
               AND status='LEASED' AND lease_expires_at > :now
@@ -326,6 +333,7 @@ def release_lease(db: Session, claim: ClaimedTask, *, now: datetime) -> bool:
             "lease_token": claim.lease_token,
             "attempts": claim.attempts,
             "now": now,
+            "next_attempt_at": next_attempt_at or now,
         },
     )
     return released is not None

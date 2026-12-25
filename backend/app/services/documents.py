@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -43,8 +44,15 @@ from app.schemas.documents import (
     DocumentView,
 )
 from app.schemas.jobs import NewJobTask, NewOutboxEvent
-from app.services.idempotency import IdempotencyService, Operation
+from app.services.idempotency import (
+    IdempotencyDecision,
+    IdempotencyKind,
+    IdempotencyService,
+    Operation,
+)
 from app.services.jobs import JobService
+
+logger = logging.getLogger("zhiyi.documents")
 
 _RULE_ERRORS: dict[str, tuple[int, str]] = {
     "UNSUPPORTED_MEDIA_TYPE": (415, "不支持的文件类型。"),
@@ -87,6 +95,8 @@ class _PlannedFile:
     document_id: UUID
     version_id: UUID
     object_key: str | None
+    title: str
+    version_no: int
     duplicate_row: object | None = None
 
 
@@ -114,6 +124,11 @@ class DocumentService:
             else Path(tempfile.gettempdir()) / "zhiyi-document-staging"
         )
         self.presign_seconds = settings.document_presign_seconds
+        self.idempotency_ttl = settings.idempotency_pending_ttl_seconds
+        # F06 fills these with stable parser/chunking profile identifiers; T05
+        # versions store NULL and duplicate detection compares them null-safely.
+        self.parser_profile: str | None = None
+        self.chunking_profile: str | None = None
 
     # ------------------------------------------------------------------ helpers
 
@@ -214,6 +229,10 @@ class DocumentService:
             version = repo.get_version(db, chosen, document_id=document_id)
             if version is None:
                 raise _not_found()
+            if DocumentVersionState(version["status"]) not in _DOWNLOADABLE_STATES:
+                raise ApiError(
+                    "DOCUMENT_NOT_ACTIVE", "文档版本尚不可用于课程回答。", 409
+                )
             return DocumentContext(
                 owner_id=owner_id,
                 course_id=document["course_id"],
@@ -323,7 +342,8 @@ class DocumentService:
 
         staged: list[_PreparedUpload] = []
         written: list[_PlannedFile] = []
-        decision = None
+        decision: IdempotencyDecision | None = None
+        plans: list[_PlannedFile] = []
         try:
             with self.sessions() as db:
                 if repo.owned_course(db, owner_id, course_id) is None:
@@ -378,24 +398,63 @@ class DocumentService:
                 sort_keys=True,
                 separators=(",", ":"),
             ).encode("utf-8")
-            with self.sessions.begin() as db:
-                decision = IdempotencyService(db).begin(
-                    owner_id,
-                    Operation.DOCUMENT_MUTATION,
-                    idempotency_key,
-                    request_body,
-                )
-            if decision.result is not None:
-                return DocumentUploadResult.model_validate(
-                    decision.result, strict=False
-                )
 
-            plans = self._plan(owner_id, course_id, staged, replace_document_id)
+            # Reservation, duplicate planning and the pending result snapshot share
+            # one transaction: a failure here leaves neither rows nor a stuck key.
+            try:
+                with self.sessions.begin() as db:
+                    records = IdempotencyService(
+                        db, pending_ttl_seconds=self.idempotency_ttl
+                    )
+                    decision = records.begin(
+                        owner_id,
+                        Operation.DOCUMENT_MUTATION,
+                        idempotency_key,
+                        request_body,
+                    )
+                    if decision.kind is IdempotencyKind.REPLAY_TERMINAL:
+                        return DocumentUploadResult.model_validate(
+                            decision.result, strict=False
+                        )
+                    if decision.kind is IdempotencyKind.REPLAY_PENDING:
+                        if decision.result is None:
+                            raise ApiError(
+                                "IDEMPOTENCY_CONFLICT",
+                                "幂等请求正在处理中，请稍后重试。",
+                                409,
+                            )
+                        return DocumentUploadResult.model_validate(
+                            decision.result, strict=False
+                        )
+                    if repo.owned_course(db, owner_id, course_id) is None:
+                        raise _not_found()
+                    if replace_document_id is not None:
+                        target = repo.get_document(db, owner_id, replace_document_id)
+                        if target is None or target["course_id"] != course_id:
+                            raise _not_found()
+                    plans = self._plan(
+                        db, owner_id, course_id, staged, replace_document_id
+                    )
+                    pending = DocumentUploadResult(
+                        items=[self._entry_for_plan(plan) for plan in plans]
+                    )
+                    records.record_pending(
+                        decision,
+                        pending.model_dump(mode="json"),
+                        aggregate_id=plans[0].document_id,
+                    )
+            except ApiError:
+                raise
+            except Exception:
+                raise _service_unavailable() from None
+
             try:
                 for plan in plans:
                     if plan.duplicate_row is not None:
                         continue
                     assert plan.object_key is not None
+                    # Track before the write so failed puts are also compensated.
+                    written.append(plan)
                     self.objects.put_file(
                         plan.object_key,
                         plan.prepared.staged.path,
@@ -403,9 +462,10 @@ class DocumentService:
                         size_bytes=plan.prepared.staged.size_bytes,
                         media_type=plan.prepared.media_type,
                     )
-                    written.append(plan)
             except ObjectStorageError:
-                self._delete_objects_best_effort(written)
+                self._discard_written_objects(
+                    owner_id, course_id, written, reason="object_write_failed"
+                )
                 self._release_reservation(decision)
                 raise _service_unavailable() from None
 
@@ -422,7 +482,9 @@ class DocumentService:
                     )
                 return result
             except ApiError:
-                self._delete_objects_best_effort(written)
+                self._discard_written_objects(
+                    owner_id, course_id, written, reason="persist_rejected"
+                )
                 self._release_reservation(decision)
                 raise
             except Exception:
@@ -433,50 +495,139 @@ class DocumentService:
             for item in staged:
                 item.staged.cleanup()
 
+    @staticmethod
+    def _entry_for_plan(plan: _PlannedFile) -> DocumentUploadEntry:
+        if plan.duplicate_row is not None:
+            row = plan.duplicate_row
+            return DocumentUploadEntry(
+                document_id=row["document_id"],
+                version_id=row["id"],
+                title=row["document_title"],
+                original_filename=row["original_filename"],
+                status=DocumentVersionState(row["status"]),
+                version_no=row["version_no"],
+                size_bytes=row["size_bytes"],
+                sha256=row["sha256"],
+                duplicate=True,
+            )
+        return DocumentUploadEntry(
+            document_id=plan.document_id,
+            version_id=plan.version_id,
+            title=plan.title,
+            original_filename=plan.prepared.title,
+            status=DocumentVersionState.QUEUED,
+            version_no=plan.version_no,
+            size_bytes=plan.prepared.staged.size_bytes,
+            sha256=plan.prepared.staged.sha256,
+            duplicate=False,
+        )
+
     def _plan(
         self,
+        db: Session,
         owner_id: UUID,
         course_id: UUID,
         staged: list[_PreparedUpload],
         replace_document_id: UUID | None,
     ) -> list[_PlannedFile]:
         plans: list[_PlannedFile] = []
-        with self.sessions() as db:
-            for item in staged:
-                duplicate_row = None
-                if replace_document_id is None:
-                    duplicate_row = repo.find_duplicate_version(
-                        db,
-                        course_id=course_id,
-                        sha256=item.staged.sha256,
-                        original_filename=item.title,
-                        file_extension=item.extension,
-                        embedding_profile=self.embedding_profile,
-                    )
-                if duplicate_row is not None:
-                    plans.append(
-                        _PlannedFile(
-                            prepared=item,
-                            document_id=duplicate_row["document_id"],
-                            version_id=duplicate_row["id"],
-                            object_key=None,
-                            duplicate_row=duplicate_row,
-                        )
-                    )
-                    continue
-                document_id = replace_document_id or uuid4()
+        replacement_title: str | None = None
+        next_version_no = 1
+        if replace_document_id is not None:
+            target = repo.get_document(db, owner_id, replace_document_id)
+            if target is None or target["course_id"] != course_id:
+                raise _not_found()
+            replacement_title = target["title"]
+            next_version_no = repo.max_version_no(db, replace_document_id) + 1
+
+        seen: dict[str, _PlannedFile] = {}
+        for item in staged:
+            if replace_document_id is not None:
+                assert replacement_title is not None
                 version_id = uuid4()
-                object_key = build_object_key(
-                    owner_id, course_id, document_id, version_id, item.extension
-                )
                 plans.append(
                     _PlannedFile(
                         prepared=item,
-                        document_id=document_id,
+                        document_id=replace_document_id,
                         version_id=version_id,
-                        object_key=object_key,
+                        object_key=build_object_key(
+                            owner_id,
+                            course_id,
+                            replace_document_id,
+                            version_id,
+                            item.extension,
+                        ),
+                        title=replacement_title,
+                        version_no=next_version_no,
                     )
                 )
+                continue
+
+            cached = seen.get(item.staged.sha256)
+            if cached is None:
+                duplicate_row = repo.find_duplicate_version(
+                    db,
+                    owner_id=owner_id,
+                    course_id=course_id,
+                    sha256=item.staged.sha256,
+                    parser_profile=self.parser_profile,
+                    chunking_profile=self.chunking_profile,
+                    embedding_profile=self.embedding_profile,
+                )
+                if duplicate_row is not None:
+                    plan = _PlannedFile(
+                        prepared=item,
+                        document_id=duplicate_row["document_id"],
+                        version_id=duplicate_row["id"],
+                        object_key=None,
+                        title=duplicate_row["document_title"],
+                        version_no=duplicate_row["version_no"],
+                        duplicate_row=duplicate_row,
+                    )
+                    plans.append(plan)
+                    seen[item.staged.sha256] = plan
+                    continue
+            else:
+                if cached.duplicate_row is not None:
+                    duplicate_row = cached.duplicate_row
+                else:
+                    duplicate_row = {
+                        "document_id": cached.document_id,
+                        "id": cached.version_id,
+                        "document_title": cached.title,
+                        "original_filename": cached.prepared.title,
+                        "status": "QUEUED",
+                        "version_no": cached.version_no,
+                        "size_bytes": cached.prepared.staged.size_bytes,
+                        "sha256": cached.prepared.staged.sha256,
+                    }
+                plans.append(
+                    _PlannedFile(
+                        prepared=item,
+                        document_id=cached.document_id,
+                        version_id=cached.version_id,
+                        object_key=None,
+                        title=cached.title,
+                        version_no=cached.version_no,
+                        duplicate_row=duplicate_row,
+                    )
+                )
+                continue
+
+            document_id = uuid4()
+            version_id = uuid4()
+            plan = _PlannedFile(
+                prepared=item,
+                document_id=document_id,
+                version_id=version_id,
+                object_key=build_object_key(
+                    owner_id, course_id, document_id, version_id, item.extension
+                ),
+                title=item.title,
+                version_no=1,
+            )
+            plans.append(plan)
+            seen[item.staged.sha256] = plan
         return plans
 
     def _persist_upload(
@@ -487,11 +638,9 @@ class DocumentService:
         course_id: UUID,
         plans: list[_PlannedFile],
         replace_document_id: UUID | None,
-        decision,
+        decision: IdempotencyDecision,
         now: datetime,
     ) -> DocumentUploadResult:
-        entries: list[DocumentUploadEntry] = []
-        replacement_document = None
         replacement_generation = None
         if replace_document_id is not None:
             replacement_document = repo.get_document(
@@ -504,6 +653,16 @@ class DocumentService:
                 raise _not_found()
             if repo.has_unfinished_version(db, replace_document_id):
                 raise ApiError("VERSION_CONFLICT", "该文档仍有待处理的版本。", 409)
+            next_version_no = repo.max_version_no(db, replace_document_id) + 1
+            planned = plans[0]
+            if (
+                len(plans) != 1
+                or planned.duplicate_row is not None
+                or planned.version_no != next_version_no
+                or planned.title != replacement_document["title"]
+            ):
+                # Another request changed the document between snapshot and commit.
+                raise ApiError("VERSION_CONFLICT", "文档状态已变化，请刷新。", 409)
             status = (
                 replacement_document["status"]
                 if replacement_document["current_version_id"] is not None
@@ -518,43 +677,26 @@ class DocumentService:
             )
             if updated is None:
                 raise _not_found()
-            replacement_document = updated
             replacement_generation = updated["publication_generation"]
-            next_version_no = repo.max_version_no(db, replace_document_id) + 1
 
+        entries: list[DocumentUploadEntry] = []
         for plan in plans:
+            entries.append(self._entry_for_plan(plan))
             if plan.duplicate_row is not None:
-                row = plan.duplicate_row
-                entries.append(
-                    DocumentUploadEntry(
-                        document_id=row["document_id"],
-                        version_id=row["id"],
-                        title=row["document_title"],
-                        original_filename=row["original_filename"],
-                        status=DocumentVersionState(row["status"]),
-                        version_no=row["version_no"],
-                        size_bytes=row["size_bytes"],
-                        sha256=row["sha256"],
-                        duplicate=True,
-                    )
-                )
                 continue
             prepared = plan.prepared
-            if replacement_document is not None:
+            assert plan.object_key is not None
+            if replace_document_id is not None:
                 assert replacement_generation is not None
-                title = replacement_document["title"]
                 generation = replacement_generation
-                version_no = next_version_no
             else:
-                title = prepared.title
                 generation = 1
-                version_no = 1
                 repo.insert_document(
                     db,
                     document_id=plan.document_id,
                     course_id=course_id,
                     owner_id=owner_id,
-                    title=title,
+                    title=plan.title,
                     status="QUEUED",
                     publication_generation=1,
                     version=1,
@@ -566,7 +708,7 @@ class DocumentService:
                 document_id=plan.document_id,
                 course_id=course_id,
                 owner_id=owner_id,
-                version_no=version_no,
+                version_no=plan.version_no,
                 object_key=plan.object_key,
                 original_filename=prepared.title,
                 sha256=prepared.staged.sha256,
@@ -596,40 +738,51 @@ class DocumentService:
                 error_code=None,
                 now=now,
             )
-            entries.append(
-                DocumentUploadEntry(
-                    document_id=plan.document_id,
-                    version_id=plan.version_id,
-                    title=title,
-                    original_filename=prepared.title,
-                    status=DocumentVersionState.QUEUED,
-                    version_no=version_no,
-                    size_bytes=prepared.staged.size_bytes,
-                    sha256=prepared.staged.sha256,
-                    duplicate=False,
-                )
-            )
         result = DocumentUploadResult(items=entries)
-        IdempotencyService(db).complete(decision, result.model_dump(mode="json"))
+        IdempotencyService(
+            db, pending_ttl_seconds=self.idempotency_ttl
+        ).complete(decision, result.model_dump(mode="json"))
         return result
 
-    def _delete_objects_best_effort(self, written: list[_PlannedFile]) -> None:
+    def _discard_written_objects(
+        self,
+        owner_id: UUID,
+        course_id: UUID,
+        written: list[_PlannedFile],
+        *,
+        reason: str,
+    ) -> None:
+        orphaned: list[_PlannedFile] = []
         for plan in written:
             if plan.object_key is None:
                 continue
             try:
                 self.objects.delete(plan.object_key)
             except Exception:
-                pass
+                logger.warning(
+                    "artifact_cleanup_failed",
+                    extra={
+                        "context": {
+                            "reason": reason,
+                            "version_id": str(plan.version_id),
+                        }
+                    },
+                )
+                orphaned.append(plan)
+        if orphaned:
+            self._schedule_orphan_cleanup(owner_id, course_id, orphaned)
 
-    def _release_reservation(self, decision) -> None:
+    def _release_reservation(self, decision: IdempotencyDecision | None) -> None:
         if decision is None:
             return
         try:
             with self.sessions.begin() as db:
-                repo.release_idempotency(db, decision.record_id)
+                IdempotencyService(db).release(decision)
         except Exception:
-            pass
+            logger.warning(
+                "idempotency_release_failed",
+                extra={"context": {"record_id": str(decision.record_id)}},
+            )
 
     def _schedule_orphan_cleanup(
         self,
@@ -669,7 +822,10 @@ class DocumentService:
                     )
                     self.jobs.enqueue(db, event, task)
             except Exception:
-                pass
+                logger.warning(
+                    "orphan_cleanup_enqueue_failed",
+                    extra={"context": {"version_id": str(plan.version_id)}},
+                )
 
     # ------------------------------------------------------------------- retry
 
@@ -682,11 +838,23 @@ class DocumentService:
             separators=(",", ":"),
         ).encode("utf-8")
         with self.sessions.begin() as db:
-            records = IdempotencyService(db)
+            records = IdempotencyService(
+                db, pending_ttl_seconds=self.idempotency_ttl
+            )
             decision = records.begin(
                 owner_id, Operation.DOCUMENT_MUTATION, idempotency_key, request_body
             )
-            if decision.result is not None:
+            if decision.kind is IdempotencyKind.REPLAY_TERMINAL:
+                return DocumentRetryResult.model_validate(
+                    decision.result, strict=False
+                )
+            if decision.kind is IdempotencyKind.REPLAY_PENDING:
+                if decision.result is None:
+                    raise ApiError(
+                        "IDEMPOTENCY_CONFLICT",
+                        "幂等请求正在处理中，请稍后重试。",
+                        409,
+                    )
                 return DocumentRetryResult.model_validate(
                     decision.result, strict=False
                 )

@@ -67,16 +67,18 @@ def test_document_versions_pagination_and_audit_history(documents_api, document_
         "UPDATE document_versions SET status='ACTIVE', activated_at=now() WHERE id=:id",
         id=second_version,
     )
-    doc_helpers.execute(
-        owner,
-        "UPDATE document_versions SET status='ARCHIVED', archived_at=now() WHERE id=:id",
-        id=first_version,
-    )
+    # Move the document pointer before retiring the old ACTIVE version: the
+    # status guard rejects ACTIVE -> ARCHIVED while it is still current.
     doc_helpers.execute(
         owner,
         "UPDATE documents SET status='ACTIVE', current_version_id=:version WHERE id=:id",
         version=second_version,
         id=document_id,
+    )
+    doc_helpers.execute(
+        owner,
+        "UPDATE document_versions SET status='ARCHIVED', archived_at=now() WHERE id=:id",
+        id=first_version,
     )
 
     page_one = owner.get(
@@ -336,16 +338,18 @@ def test_content_link_requires_active_version_and_downloads_fixed_version(
         "UPDATE document_versions SET status='ACTIVE', activated_at=now() WHERE id=:id",
         id=second_version,
     )
-    doc_helpers.execute(
-        owner,
-        "UPDATE document_versions SET status='ARCHIVED', archived_at=now() WHERE id=:id",
-        id=first_version,
-    )
+    # Move the document pointer before retiring the old ACTIVE version: the
+    # status guard rejects ACTIVE -> ARCHIVED while it is still current.
     doc_helpers.execute(
         owner,
         "UPDATE documents SET status='ACTIVE', current_version_id=:version WHERE id=:id",
         version=second_version,
         id=document_id,
+    )
+    doc_helpers.execute(
+        owner,
+        "UPDATE document_versions SET status='ARCHIVED', archived_at=now() WHERE id=:id",
+        id=first_version,
     )
     current_link = owner.get(f"/api/v1/documents/{document_id}/content")
     assert current_link.status_code == 200
@@ -403,3 +407,72 @@ def test_current_version_constraint_requires_active_version(documents_api, doc_h
             version=version_id,
             id=document_id,
         )
+
+
+def test_document_context_rejects_unpublished_explicit_version(documents_api, doc_helpers):
+    from app.core.errors import ApiError
+
+    owner = documents_api("owner@example.org")
+    course_id = doc_helpers.course(owner)
+    item = doc_helpers.upload(owner, course_id, [_md()]).json()["items"][0]
+    document_id, version_id = UUID(item["document_id"]), UUID(item["version_id"])
+    owner_id = doc_helpers.owner_id(owner)
+
+    with pytest.raises(ApiError) as no_current:
+        owner.app.state.documents.get_document_context(owner_id, document_id)
+    assert no_current.value.code == "DOCUMENT_NOT_ACTIVE"
+    assert no_current.value.status == 409
+
+    with pytest.raises(ApiError) as queued:
+        owner.app.state.documents.get_document_context(owner_id, document_id, version_id)
+    assert queued.value.code == "DOCUMENT_NOT_ACTIVE"
+    assert queued.value.status == 409
+
+    _mark_failed(owner, document_id, version_id)
+    with pytest.raises(ApiError) as failed:
+        owner.app.state.documents.get_document_context(
+            owner_id, document_id, version_id
+        )
+    assert failed.value.code == "DOCUMENT_NOT_ACTIVE"
+    assert failed.value.status == 409
+
+
+def test_current_version_status_guard_blocks_direct_retirement(documents_api, doc_helpers):
+    owner = documents_api("owner@example.org")
+    course_id = doc_helpers.course(owner)
+    item = doc_helpers.upload(owner, course_id, [_md()]).json()["items"][0]
+    document_id, version_id = UUID(item["document_id"]), UUID(item["version_id"])
+    _activate(owner, document_id, version_id)
+
+    with pytest.raises(DBAPIError):
+        doc_helpers.execute(
+            owner,
+            "UPDATE document_versions SET status='RETIRING' WHERE id=:id",
+            id=version_id,
+        )
+    with pytest.raises(DBAPIError):
+        doc_helpers.execute(
+            owner,
+            "UPDATE document_versions SET status='ARCHIVED' WHERE id=:id",
+            id=version_id,
+        )
+    still_active = doc_helpers.rows(
+        owner, "SELECT status FROM document_versions WHERE id=:id", id=version_id
+    )[0]
+    assert still_active["status"] == "ACTIVE"
+
+    # Releasing the document pointer first allows the version to retire.
+    doc_helpers.execute(
+        owner,
+        "UPDATE documents SET current_version_id=NULL WHERE id=:id",
+        id=document_id,
+    )
+    doc_helpers.execute(
+        owner,
+        "UPDATE document_versions SET status='RETIRING' WHERE id=:id",
+        id=version_id,
+    )
+    retired = doc_helpers.rows(
+        owner, "SELECT status FROM document_versions WHERE id=:id", id=version_id
+    )[0]
+    assert retired["status"] == "RETIRING"

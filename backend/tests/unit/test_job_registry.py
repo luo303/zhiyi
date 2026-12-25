@@ -13,6 +13,14 @@ def test_noop_is_the_only_builtin_test_handler() -> None:
         assert re.fullmatch(r"[a-z][a-z0-9_]{0,63}", task_type)
 
 
+def test_document_handlers_are_registered_in_fixed_allowlist() -> None:
+    from app.worker.registry import HANDLERS, resolve_handler
+
+    assert {"cleanup_document", "ingest_document"} <= set(HANDLERS)
+    assert callable(resolve_handler("cleanup_document"))
+    assert callable(resolve_handler("ingest_document"))
+
+
 @pytest.mark.parametrize(
     "task_type",
     ["", "Noop", "os.system", "app.worker.handlers.noop", "../noop", "unknown_task"],

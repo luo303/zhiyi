@@ -209,6 +209,21 @@ class JobService:
         with self.sessions.begin() as db:
             return repo.release_lease(db, claim, now=now)
 
+    def defer(
+        self, claim: ClaimedTask, delay_seconds: float, now: datetime | None = None
+    ) -> bool:
+        """Return an owned lease to PENDING without consuming an attempt."""
+        if delay_seconds < 0:
+            raise ValueError("defer delay must be non-negative")
+        now = now or self.clock()
+        with self.sessions.begin() as db:
+            return repo.release_lease(
+                db,
+                claim,
+                now=now,
+                next_attempt_at=now + timedelta(seconds=delay_seconds),
+            )
+
     def get_task(self, task_id: UUID) -> JobTask | None:
         with self.sessions() as db:
             row = repo.get_task(db, task_id)
