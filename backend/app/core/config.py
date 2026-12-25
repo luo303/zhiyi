@@ -139,6 +139,9 @@ class Settings(BaseSettings):
     document_max_files: int = Field(default=20, ge=1, le=20)
     document_temp_dir: str | None = None
     document_presign_seconds: int = Field(default=300, ge=30, le=3600)
+    # Pending upload idempotency snapshot replay window before a stale request can
+    # be taken over by a repeated idempotent request (F00/F05).
+    idempotency_pending_ttl_seconds: int = Field(default=300, ge=30, le=3600)
 
     def __init__(self, /, **values: Any) -> None:
         try:

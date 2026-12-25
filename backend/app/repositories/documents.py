@@ -445,45 +445,44 @@ def insert_version_event(
 def find_duplicate_version(
     db: Session,
     *,
+    owner_id: UUID,
     course_id: UUID,
     sha256: str,
-    original_filename: str,
-    file_extension: str,
+    parser_profile: str | None,
+    chunking_profile: str | None,
     embedding_profile: str,
 ):
+    """Same course content hash plus identical parse/chunk/embedding profiles.
+
+    The original filename is display-only and intentionally not part of duplicate
+    detection; content identity is the immutable SHA-256 and processing profile.
+    """
     return (
         db.execute(
             text("""
                 SELECT version.*, document.title AS document_title
                 FROM document_versions AS version
                 JOIN documents AS document ON document.id = version.document_id
-                WHERE document.course_id=:course_id
+                WHERE document.owner_id=:owner_id
+                  AND document.course_id=:course_id
                   AND document.deleted_at IS NULL
                   AND version.sha256=:sha256
-                  AND version.original_filename=:original_filename
-                  AND version.file_extension=:file_extension
-                  AND version.embedding_profile=:embedding_profile
+                  AND version.parser_profile IS NOT DISTINCT FROM :parser_profile
+                  AND version.chunking_profile IS NOT DISTINCT FROM :chunking_profile
+                  AND version.embedding_profile IS NOT DISTINCT FROM :embedding_profile
                   AND version.status NOT IN ('FAILED','ARCHIVED')
                 ORDER BY version.created_at ASC, version.id ASC
                 LIMIT 1
             """),
             {
+                "owner_id": owner_id,
                 "course_id": course_id,
                 "sha256": sha256,
-                "original_filename": original_filename,
-                "file_extension": file_extension,
+                "parser_profile": parser_profile,
+                "chunking_profile": chunking_profile,
                 "embedding_profile": embedding_profile,
             },
         )
         .mappings()
         .one_or_none()
-    )
-
-
-def release_idempotency(db: Session, record_id: UUID) -> None:
-    db.execute(
-        text(
-            "DELETE FROM idempotency_records WHERE id=:id AND status='PENDING'"
-        ),
-        {"id": record_id},
     )

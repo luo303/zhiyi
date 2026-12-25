@@ -1,4 +1,5 @@
 import hashlib
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -24,6 +25,24 @@ def _four_format_files(builders):
     ]
     files = [("files", (name, raw, mime)) for name, raw, mime, _ in payloads]
     return files, payloads
+
+
+@contextmanager
+def _document_logs():
+    import logging
+
+    logger = logging.getLogger("zhiyi.documents")
+    records = []
+    handler = logging.Handler()
+    handler.emit = records.append
+    old_level = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.WARNING)
+    try:
+        yield records
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(old_level)
 
 
 def _staging_files(api) -> list[Path]:
@@ -341,6 +360,27 @@ def test_upload_idempotency_replay_conflict_and_duplicate_content(
     assert len(doc_helpers.list_object_keys(owner)) == 1
     assert _staging_files(owner) == []
 
+    # Duplicate identity is content/profile based; renaming or changing the
+    # Markdown extension alias must not start a second ingest.
+    renamed = doc_helpers.upload(
+        owner,
+        course_id,
+        [("files", ("改名.markdown", "# 第一课\n\n课程笔记内容\n".encode(), MD_MIME))],
+        key="upload-key-4",
+    )
+    assert renamed.status_code == 202, renamed.text
+    renamed_item = renamed.json()["items"][0]
+    assert renamed_item["duplicate"] is True
+    assert renamed_item["document_id"] == first_item["document_id"]
+    assert renamed_item["version_id"] == first_item["version_id"]
+    assert renamed_item["title"] == first_item["title"]
+    assert renamed_item["original_filename"] == "讲义.md"
+    assert len(doc_helpers.rows(owner, "SELECT * FROM documents")) == 1
+    assert len(doc_helpers.rows(owner, "SELECT * FROM document_versions")) == 1
+    assert len(doc_helpers.rows(owner, "SELECT * FROM job_tasks")) == 1
+    assert len(doc_helpers.list_object_keys(owner)) == 1
+    assert _staging_files(owner) == []
+
     other_content = doc_helpers.upload(owner, other_course, files, key="upload-key-3")
     assert other_content.status_code == 202
     assert other_content.json()["items"][0]["duplicate"] is False
@@ -353,6 +393,37 @@ def test_upload_idempotency_replay_conflict_and_duplicate_content(
         files=files,
     )
     assert missing_key.status_code == 422
+
+
+def test_upload_deduplicates_identical_files_within_batch(
+    documents_api, doc_helpers
+):
+    owner = documents_api("owner@example.org")
+    course_id = doc_helpers.course(owner)
+    content = "# 第一课\n\n课程笔记内容\n".encode()
+    response = doc_helpers.upload(
+        owner,
+        course_id,
+        [
+            ("files", ("原稿.md", content, MD_MIME)),
+            ("files", ("副本.md", content, MD_MIME)),
+        ],
+        key="batch-dup-1",
+    )
+    assert response.status_code == 202, response.text
+    first, second = response.json()["items"]
+    assert first["duplicate"] is False
+    assert second["duplicate"] is True
+    assert second["document_id"] == first["document_id"]
+    assert second["version_id"] == first["version_id"]
+    assert second["title"] == "原稿.md"
+    assert second["original_filename"] == "原稿.md"
+    assert len(doc_helpers.rows(owner, "SELECT * FROM documents")) == 1
+    assert len(doc_helpers.rows(owner, "SELECT * FROM document_versions")) == 1
+    assert len(doc_helpers.rows(owner, "SELECT * FROM job_tasks")) == 1
+    assert len(doc_helpers.rows(owner, "SELECT * FROM outbox_events")) == 1
+    assert len(doc_helpers.list_object_keys(owner)) == 1
+    assert _staging_files(owner) == []
 
 
 def test_replacement_upload_keeps_active_version_and_enforces_single_unfinished(
@@ -618,6 +689,145 @@ def test_database_failure_after_object_write_schedules_orphan_cleanup(
     assert after["status"] == "SUCCEEDED"
     assert after["attempts"] == 1
     assert doc_helpers.list_object_keys(owner) == []
+    assert doc_helpers.rows(owner, "SELECT * FROM idempotency_records WHERE operation='DOCUMENT_MUTATION'") == []
+
+
+def test_persist_rejection_with_cleanup_failure_schedules_orphan_cleanup(
+    documents_api, document_builders, doc_helpers, monkeypatch
+):
+    from uuid import UUID
+
+    from app.adapters.storage.objects import ObjectStorageError
+    from app.worker.main import Worker
+
+    owner = documents_api("owner@example.org")
+    course_id = doc_helpers.course(owner)
+    first = doc_helpers.upload(owner, course_id, [_md(name="origin.md")])
+    assert first.status_code == 202
+    document_id = UUID(first.json()["items"][0]["document_id"])
+    store = owner.app.state.documents.objects
+    real_delete = store.delete
+
+    def failing_delete(key):
+        raise ObjectStorageError("simulated cleanup outage with secret detail")
+
+    monkeypatch.setattr(store, "delete", failing_delete)
+    with _document_logs() as log_records:
+        rejected = doc_helpers.upload(
+            owner,
+            course_id,
+            [("files", ("新版.pdf", document_builders.pdf(b"v2"), PDF_MIME))],
+            replace_document_id=document_id,
+            key="replace-reject-1",
+        )
+    assert rejected.status_code == 409
+    assert rejected.json()["code"] == "VERSION_CONFLICT"
+    cleanup_rows = doc_helpers.rows(
+        owner, "SELECT * FROM job_tasks WHERE task_type='cleanup_document'"
+    )
+    assert len(cleanup_rows) == 1
+    task = cleanup_rows[0]
+    assert task["status"] == "PENDING"
+    payload = task["payload_json"]
+    assert payload["reason"] == "orphan"
+    assert payload["document_id"] == str(document_id)
+    assert payload["course_id"] == str(course_id)
+    assert len(doc_helpers.list_object_keys(owner)) == 2
+    assert (
+        doc_helpers.rows(
+            owner,
+            "SELECT * FROM idempotency_records WHERE idempotency_key=:key",
+            key="replace-reject-1",
+        )
+        == []
+    )
+    messages = [record.getMessage() for record in log_records]
+    assert "artifact_cleanup_failed" in messages
+    assert all("simulated" not in message and "secret" not in message for message in messages)
+
+    monkeypatch.setattr(store, "delete", real_delete)
+    worker = Worker(
+        owner.app.state.sessions,
+        owner.app.state.settings,
+        worker_id="orphan-worker",
+        rng=lambda low, high: 0.0,
+    )
+    while worker.run_once():
+        pass
+    cleaned = doc_helpers.rows(
+        owner, "SELECT * FROM job_tasks WHERE task_type='cleanup_document'"
+    )[0]
+    assert cleaned["status"] == "SUCCEEDED"
+    assert len(doc_helpers.list_object_keys(owner)) == 1
+
+
+def test_object_write_failure_with_cleanup_failure_schedules_orphan_cleanup(
+    documents_api, doc_helpers, monkeypatch
+):
+    from app.adapters.storage.objects import ObjectStorageError
+    from app.worker.main import Worker
+
+    owner = documents_api("owner@example.org")
+    course_id = doc_helpers.course(owner)
+    store = owner.app.state.documents.objects
+    real_put = store.put_file
+    real_delete = store.delete
+    puts = {"count": 0}
+
+    def flaky_put(key, path, **kwargs):
+        puts["count"] += 1
+        if puts["count"] == 2:
+            raise ObjectStorageError("simulated write outage with secret detail")
+        return real_put(key, path, **kwargs)
+
+    def failing_delete(key):
+        raise ObjectStorageError("simulated delete outage with secret detail")
+
+    monkeypatch.setattr(store, "put_file", flaky_put)
+    monkeypatch.setattr(store, "delete", failing_delete)
+    with _document_logs() as log_records:
+        response = doc_helpers.upload(
+            owner,
+            course_id,
+            [
+                _md(name="a.md", content="# a\n\nfirst\n"),
+                _md(name="b.md", content="# b\n\nsecond\n"),
+            ],
+            key="put-fail-batch",
+        )
+    assert response.status_code == 503
+    assert response.json()["code"] == "DEPENDENCY_UNAVAILABLE"
+    assert "simulated" not in response.text and "secret" not in response.text
+    assert doc_helpers.rows(owner, "SELECT * FROM documents") == []
+    assert doc_helpers.rows(owner, "SELECT * FROM document_versions") == []
+    assert doc_helpers.rows(owner, "SELECT * FROM idempotency_records WHERE operation='DOCUMENT_MUTATION'") == []
+    cleanup_rows = doc_helpers.rows(
+        owner, "SELECT * FROM job_tasks WHERE task_type='cleanup_document' ORDER BY id"
+    )
+    assert len(cleanup_rows) == 2
+    assert all(row["status"] == "PENDING" for row in cleanup_rows)
+    assert all(row["payload_json"]["reason"] == "orphan" for row in cleanup_rows)
+    assert len(doc_helpers.list_object_keys(owner)) == 1
+    messages = [record.getMessage() for record in log_records]
+    assert messages.count("artifact_cleanup_failed") == 2
+    assert all("simulated" not in message and "secret" not in message for message in messages)
+
+    monkeypatch.setattr(store, "put_file", real_put)
+    monkeypatch.setattr(store, "delete", real_delete)
+    worker = Worker(
+        owner.app.state.sessions,
+        owner.app.state.settings,
+        worker_id="orphan-batch-worker",
+        rng=lambda low, high: 0.0,
+    )
+    while worker.run_once():
+        pass
+    cleanup_rows = doc_helpers.rows(
+        owner, "SELECT * FROM job_tasks WHERE task_type='cleanup_document' ORDER BY id"
+    )
+    assert all(row["status"] == "SUCCEEDED" for row in cleanup_rows)
+    assert doc_helpers.list_object_keys(owner) == []
+    assert _staging_files(owner) == []
 
 
 def test_upload_requires_origin_csrf_and_unarchived_course(documents_api, doc_helpers):
