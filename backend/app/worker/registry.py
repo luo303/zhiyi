@@ -8,6 +8,7 @@ from app.adapters.models.base import EmbeddingProvider, GenerationProvider
 from app.services.jobs import Handler
 from app.worker.handlers import noop_handler
 from app.worker.handlers.cleanup_document import cleanup_document_handler
+from app.worker.handlers.ingest_document import ingest_document_handler
 
 
 class UnregisteredTaskError(LookupError):
@@ -21,6 +22,7 @@ class UnregisteredModelProtocolError(LookupError):
 HANDLERS: dict[str, Handler] = {
     "noop": noop_handler,
     "cleanup_document": cleanup_document_handler,
+    "ingest_document": ingest_document_handler,
 }
 
 
