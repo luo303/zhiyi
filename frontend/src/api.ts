@@ -1,0 +1,255 @@
+import type {
+  AuthResponse,
+  Citation,
+  Conversation,
+  ConversationDetail,
+  Course,
+  DocumentItem,
+  ModelSettings,
+} from "./types"
+
+const API_BASE = '/api/v1'
+const TOKEN_KEY = 'zhiyi_token'
+
+export class ApiError extends Error {
+  status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+export function getToken(): string | null {
+  return window.localStorage.getItem(TOKEN_KEY)
+}
+
+export function setToken(token: string | null): void {
+  if (token) {
+    window.localStorage.setItem(TOKEN_KEY, token)
+  } else {
+    window.localStorage.removeItem(TOKEN_KEY)
+  }
+}
+
+export function clearToken(): void {
+  setToken(null)
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) return error.message
+  if (error instanceof Error && error.message) return error.message
+  return '请求失败'
+}
+
+function parseDetail(detail: unknown, fallback: string): string {
+  if (typeof detail === 'string' && detail) return detail
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) => (typeof item === 'object' && item && 'msg' in item ? String((item as { msg: unknown }).msg ?? '') : ''))
+      .filter(Boolean)
+    if (messages.length) return messages.join('；')
+  }
+  return fallback
+}
+
+async function readApiError(response: Response): Promise<ApiError> {
+  let message = `请求失败（${response.status}）`
+  try {
+    const text = await response.text()
+    if (text) {
+      try {
+        const body = JSON.parse(text)
+        if (body && typeof body === 'object' && 'detail' in body) {
+          message = parseDetail((body as { detail: unknown }).detail, message)
+        }
+      } catch {
+        message = text.slice(0, 200)
+      }
+    }
+  } catch {
+    // keep the generic message
+  }
+  return new ApiError(message, response.status)
+}
+
+function handleUnauthorized(response: Response, token: string | null): void {
+  if (response.status !== 401 || !token) return
+  clearToken()
+  if (window.location.pathname !== '/login') {
+    window.location.assign('/login')
+  }
+}
+
+async function fetchOrThrow(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, init)
+  } catch {
+    throw new ApiError('网络请求失败，请确认后端服务已启动', 0)
+  }
+}
+
+async function apiFetch<T>(path: string, init: RequestInit = {}, auth = true): Promise<T> {
+  const token = auth ? getToken() : null
+  const headers = new Headers(init.headers)
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+  const response = await fetchOrThrow(`${API_BASE}${path}`, { ...init, headers })
+  if (!response.ok) {
+    handleUnauthorized(response, token)
+    throw await readApiError(response)
+  }
+  if (response.status === 204) return undefined as T
+  return (await response.json()) as T
+}
+
+export function register(email: string, password: string): Promise<AuthResponse> {
+  return apiFetch('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  }, false)
+}
+
+export function login(email: string, password: string): Promise<AuthResponse> {
+  return apiFetch('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  }, false)
+}
+
+export function getModelSettings(): Promise<ModelSettings> {
+  return apiFetch('/model-settings')
+}
+
+export function saveModelSettings(payload: {
+  base_url: string
+  model: string
+  api_key?: string
+}): Promise<ModelSettings> {
+  return apiFetch('/model-settings', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function clearModelSettings(): Promise<void> {
+  return apiFetch('/model-settings', { method: 'DELETE' })
+}
+
+export function getCourses(): Promise<Course[]> {
+  return apiFetch('/courses')
+}
+
+export function getCourse(courseId: number): Promise<Course> {
+  return apiFetch(`/courses/${courseId}`)
+}
+
+export function createCourse(title: string, description: string): Promise<Course> {
+  return apiFetch('/courses', {
+    method: 'POST',
+    body: JSON.stringify({ title, description }),
+  })
+}
+
+export function getDocuments(courseId: number): Promise<DocumentItem[]> {
+  return apiFetch(`/courses/${courseId}/documents`)
+}
+
+export function uploadDocument(courseId: number, file: File): Promise<DocumentItem> {
+  const form = new FormData()
+  form.append('file', file)
+  return apiFetch(`/courses/${courseId}/documents`, {
+    method: 'POST',
+    body: form,
+  })
+}
+
+export function retryDocument(documentId: number): Promise<DocumentItem> {
+  return apiFetch(`/documents/${documentId}/retry`, { method: 'POST' })
+}
+
+export function getConversations(courseId: number): Promise<Conversation[]> {
+  return apiFetch(`/courses/${courseId}/conversations`)
+}
+
+export function createConversation(courseId: number): Promise<Conversation> {
+  return apiFetch(`/courses/${courseId}/conversations`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
+export function getConversation(conversationId: number): Promise<ConversationDetail> {
+  return apiFetch(`/conversations/${conversationId}`)
+}
+
+export type StreamHandlers = {
+  onToken: (delta: string) => void
+  onCitations: (citations: Citation[]) => void
+  onDone: (payload: { conversation_id: number; message_id: number }) => void
+  onError: (message: string) => void
+}
+
+function handleStreamBlock(block: string, handlers: StreamHandlers): void {
+  let eventName = 'message'
+  let data = ''
+  for (const line of block.split('\n')) {
+    if (line.startsWith('event:')) {
+      eventName = line.slice(6).trim()
+    } else if (line.startsWith('data:')) {
+      const piece = line.slice(5).trim()
+      data = data ? `${data}\n${piece}` : piece
+    }
+  }
+  if (!data) return
+  const payload = JSON.parse(data)
+  if (eventName === 'token') handlers.onToken(payload.delta)
+  else if (eventName === 'citations') handlers.onCitations(payload.citations ?? [])
+  else if (eventName === 'done') handlers.onDone(payload)
+  else if (eventName === 'error') handlers.onError(payload.message ?? '对话处理失败')
+}
+
+export async function streamMessage(
+  conversationId: number,
+  content: string,
+  handlers: StreamHandlers,
+): Promise<void> {
+  const token = getToken()
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  }
+  if (token) headers.Authorization = `Bearer ${token}`
+  const response = await fetchOrThrow(
+    `${API_BASE}/conversations/${conversationId}/messages`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ content }),
+    },
+  )
+  if (!response.ok) {
+    handleUnauthorized(response, token)
+    throw await readApiError(response)
+  }
+  const reader = response.body?.getReader()
+  if (!reader) throw new ApiError('浏览器不支持流式读取', 0)
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    buffer = buffer.replace(/\r\n/g, '\n')
+    let boundary = buffer.indexOf('\n\n')
+    while (boundary !== -1) {
+      const block = buffer.slice(0, boundary)
+      buffer = buffer.slice(boundary + 2)
+      if (block.trim()) handleStreamBlock(block, handlers)
+      boundary = buffer.indexOf('\n\n')
+    }
+  }
+  if (buffer.trim()) handleStreamBlock(buffer, handlers)
+}
