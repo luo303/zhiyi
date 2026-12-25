@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - 本计划只实现平台、身份课程与 Worker；不实现上传、检索、问答、真实模型调用或前端业务页面。
-- 所有基础设施镜像精确使用已批准规格的标签和 `pull_policy: never`；不得操作 `mindos-*` 服务、卷或数据。
+- 所有基础设施镜像精确使用已批准规格的标签/官方 digest 和 `pull_policy: never`；新环境首次显式 `docker compose pull --policy always`。本机已有预置 ES 8.15.3 镜像时可在 ignored `.env` 覆盖 `ELASTICSEARCH_IMAGE`；不得操作 `mindos-*` 服务、卷或数据。
 - 开发只启动 Docker 基础设施；后端/Worker 在开发环境的 Python 虚拟环境运行，支持热更新/断点。
 - 所有时间存 `timestamptz` 并输出 RFC3339 UTC；ID 为 UUID，JSON 字段为 `snake_case`。
 - 统一错误 `{code,message,details?,request_id}`；请求模型默认拒绝额外字段。
@@ -123,7 +123,7 @@ git commit -m "feat: establish shared application contracts"
 
 - [ ] **Step 1: 只读探测镜像并写基础设施失败测试**
 
-运行 `docker image inspect` 仅针对四个批准镜像，记录 entrypoint/cmd/env/volume 到开发环境验证记录，不启动/停止既有容器。`test_infrastructure` 断言 Compose 中 PG/ES/MinIO 精确镜像、`pull_policy: never`、独立容器/网络/卷/端口，且无 `mindos-` 服务或卷。`test_test_resource_guard` 对错误 project、`mindos` 数据库/Bucket/索引前缀、run ID 不符全部拒绝，且 adapter spy 证明零删除调用。
+运行 `docker image inspect` 仅针对四个批准镜像，记录 entrypoint/cmd/env/volume 到开发环境验证记录，不启动/停止既有容器。`test_infrastructure` 断言 Compose 中 PG/ES/MinIO 镜像（ES 默认官方 8.15.3 digest、允许 `ELASTICSEARCH_IMAGE` 覆盖）、`pull_policy: never`、独立容器/网络/卷/端口，且无 `mindos-` 服务或卷。`test_test_resource_guard` 对错误 project、`mindos` 数据库/Bucket/索引前缀、run ID 不符全部拒绝，且 adapter spy 证明零删除调用。
 
 - [ ] **Step 2: 运行静态测试并编写 Compose**
 
@@ -131,7 +131,7 @@ git commit -m "feat: establish shared application contracts"
 
 - [ ] **Step 3: 启动并实测仅属于知忆的基础设施**
 
-经配置审查后运行 `docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env up -d postgres elasticsearch minio`。只等待本任务启动的容器；用 `probe_infrastructure.py` 验证 PG 版本/UTF8/UTC/SKIP LOCKED、ES 版本/认证/1024 维 dense_vector/bulk/alias/knn、MinIO Bucket/上传下载 hash/预签名 GET。失败按日志调整知忆 Compose，不替换镜像；命令和镜像 ID 记录为真实结果，不将 image ID 写为 registry digest。
+缺少固定镜像时先执行 `docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env pull --policy always`，再运行 `docker compose ... up -d postgres elasticsearch minio`。只等待本任务启动的容器；用 `probe_infrastructure.py` 验证 PG 版本/UTF8/UTC/SKIP LOCKED、ES 版本/认证/1024 维 dense_vector/bulk/alias/knn、MinIO Bucket/上传下载 hash/预签名 GET。失败按日志调整知忆 Compose，不替换镜像；记录镜像版本/registry digest，不将本地 image ID 写为 registry digest。
 
 - [ ] **Step 4: 写迁移与 readiness 的失败测试**
 

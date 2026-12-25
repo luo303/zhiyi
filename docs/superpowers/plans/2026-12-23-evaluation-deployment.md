@@ -21,7 +21,7 @@
 - 未运行 `NOT_RUN`、无数据 `N/A`，不编造基线、价格、分数或复现结果。
 - 配置/指纹/trace 不含 API Key、Authorization、主密钥、秘密 URL query 或可还原凭据。
 - 质量阈值在真实基线后与用户确认；跨用户/课程泄漏、伪引用、遗忘后使用、任意脚本执行等安全门槛必须零违规（仅指覆盖范围）。
-- 完整部署基础设施使用精确镜像和 `pull_policy: never`；项目应用 Dockerfile 与基础设施锁定是两回事。
+- 完整部署基础设施使用精确镜像/官方 digest 和 `pull_policy: never`，新环境首次显式 `docker compose pull --policy always`；项目应用 Dockerfile 与基础设施锁定是两回事。
 - 部署迁移由一次性 job 执行，API/Worker 不并发自动迁移；生产秘密仅运行时后端注入。
 - 完整验收不停止或修改 `mindos-*`，不复用其卷、网络或数据。
 
@@ -140,7 +140,7 @@ git commit -m "feat: evaluate course evidence retrieval baselines"
 
 - [ ] **Step 1: 写确定性回答/引用/记忆/复习失败测试**
 
-引用 ID/course/version/quote/offset 程序验证；通用补充分区/无课程引用；不可回答正确拒答与可回答错误拒答分开。记忆检查真实 PG 状态和下一请求 context，覆盖偏好、纠正、遗忘、课程/用户切换、重复事件和无关记忆插入。复习验证来源、FSRS 固定时钟、事务幂等、来源失效；UI 验证白名单/注入/断流/真实操作。先运行红测。
+引用编号映射/ID/course/version/locator 程序验证，无效编号不作为引用且最终正文清理；首版不检查 quote/offset。通用补充分区/无课程引用；不可回答正确拒答与可回答错误拒答分开。记忆检查真实 PG 状态和下一请求 context，覆盖偏好、纠正、遗忘、课程/用户切换、重复事件和无关记忆插入。复习验证来源、FSRS 固定时钟、事务幂等、来源失效；UI 验证白名单/注入/断流/真实操作。先运行红测。
 
 - [ ] **Step 2: 实现各业务运行器与逐例输出**
 

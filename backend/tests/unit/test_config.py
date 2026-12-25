@@ -15,6 +15,9 @@ def test_valid_settings_have_safe_defaults(settings_env: dict[str, str]) -> None
     assert settings.zhi_yi_minio_api_port == 19000
     assert settings.allow_private_model_endpoints is False
     assert settings.embedding_dimensions == 1024
+    assert settings.elasticsearch_image.startswith(
+        "docker.elastic.co/elasticsearch/elasticsearch:8.15.3@sha256:"
+    )
 
 
 def test_documented_environment_values_parse(
