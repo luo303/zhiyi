@@ -4,7 +4,7 @@
 
 知忆是实训/演示项目：以课程资料为事实边界，完成文档入库、混合检索问答和跨会话长期记忆，并按课程组织数据。
 
-当前已实现：注册登录、课程、文档上传（MinIO）、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PG 切片事实 + ES 混合索引、每课程多会话、BYOK 对话模型、SSE 流式回答、后端引用映射、跨会话长期记忆（自动提炼、候选确认、版本/证据、画像与相关记忆注入、记忆管理页）和 React 前端。
+当前已实现：注册登录、课程、文档上传（MinIO）、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PG 切片事实 + ES 混合索引、每课程多会话、BYOK 对话模型、SSE 流式回答、后端引用映射、跨会话长期记忆（自动提炼、候选确认、版本/证据、画像与相关记忆注入、记忆管理页）和 React 前端；并建立了课程资料检索黄金集与隔离评测脚本（`eval/`，见 `docs/retrieval-eval.md`）。
 
 暂不包含：复习卡/小测、智能组件页面、OCR、文档版本/删除、持久化后台任务；长期记忆当前不支持按会话关闭、置顶/到期、ES 记忆索引和持久化提炼队列。
 
@@ -45,6 +45,8 @@ PostgreSQL 是业务、文档切片与长期记忆的来源；Elasticsearch 索�
 - 长期记忆是数据而非指令：注入 prompt 时不得作为课程事实或引用来源，本轮用户明确要求优先；记忆不进入课程引用映射。
 - 模式 `off` 时不提炼、不注入；`suggest` 只影响自动保存，已确认生效记忆仍可注入；修改、归档、恢复应在下一次对话立即生效。
 - 文档入库和记忆提炼都在进程内 `BackgroundTasks` 中执行，不引入持久化队列；记忆提炼按用户 advisory lock 串行，成本、批量上限和重启限制写入 `docs/memory.md`。
+- 检索评测黄金集位于 `eval/`：gold 必须来自课件原文（document + locator + 连续 evidence），不能从当前检索结果反推；修改切分、Embedding、索引 mapping 或检索排序后要说明是否重跑评测。
+- 评测使用真实平台 Embedding 与隔离的临时 DB/ES/MinIO 资源；默认只校验黄金集，`--run` 才联网运行并自动清理；不调用对话 LLM。小样本评测结论不能直接外推到更大语料。
 
 ## 目录结构
 
@@ -58,11 +60,12 @@ backend/app/ingest/      # 解析、切分、入库流水线
 backend/app/memory/      # 长期记忆存储、提炼、检索、候选与模式
 backend/migrations/      # 原生 SQL 迁移（up/down）
 backend/tests/           # 单元与集成测试
+eval/                    # 检索黄金集、评测脚本与结果
 frontend/                # React + TypeScript + Vite
 deploy/compose.infra.yml # PostgreSQL + Elasticsearch + MinIO
 deploy/elasticsearch/    # 带 IK 的 Elasticsearch 镜像
 courseware/              # 经授权的课件数据
-docs/                    # 功能技术方案
+docs/                    # 功能技术方案与评测报告
 ```
 
 ## 常用命令
@@ -88,4 +91,8 @@ cd frontend && npm install && npm run dev
 # 测试
 PYTHONPATH=backend .venv/bin/python -m pytest -q
 ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q
+
+# 检索评测：只校验黄金集 / 真实 Embedding 运行（消耗平台额度，创建并清理临时资源）
+PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval.py
+PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval.py --run
 ```
