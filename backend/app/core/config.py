@@ -122,6 +122,17 @@ class Settings(BaseSettings):
     embedding_dimensions: int = Field(default=1024, ge=1024, le=1024)
     allow_private_model_endpoints: bool = False
 
+    # Outbound model-provider limits and timeouts. Values are deployment-wide
+    # bounds; per-user concurrency and request rate are enforced in memory.
+    model_connect_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
+    model_read_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+    model_total_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    model_max_response_bytes: int = Field(default=262144, ge=1024, le=4 * 1024 * 1024)
+    model_max_stream_bytes: int = Field(default=1048576, ge=1024, le=8 * 1024 * 1024)
+    model_max_concurrent_per_user: int = Field(default=2, ge=1, le=16)
+    model_max_requests_per_minute: int = Field(default=30, ge=1, le=600)
+    model_max_retries: int = Field(default=1, ge=0, le=3)
+
     def __init__(self, /, **values: Any) -> None:
         try:
             super().__init__(**values)
@@ -137,6 +148,12 @@ class Settings(BaseSettings):
         if self.job_heartbeat_seconds >= self.job_lease_seconds:
             raise ConfigurationError(
                 "JOB_HEARTBEAT_SECONDS must be less than JOB_LEASE_SECONDS."
+            )
+        if self.model_total_timeout_seconds < max(
+            self.model_connect_timeout_seconds, self.model_read_timeout_seconds
+        ):
+            raise ConfigurationError(
+                "MODEL_TOTAL_TIMEOUT_SECONDS must be at least connect/read timeouts."
             )
         for origin in self.auth_origins:
             url = urlsplit(origin)
