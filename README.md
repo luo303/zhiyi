@@ -4,7 +4,7 @@
 
 知忆以高校学生自己上传的课程资料为事实边界，将分散的课件、大纲、实验指导、习题和笔记统一解析与索引，提供带可验证引用的课程问答，并把学习偏好、疑问和复习反馈沉淀为可查看、可纠正、可遗忘的长期记忆。
 
-> **当前状态：T00–T03 后端已验证（T03 位于 `feature/f04-job-queue` 功能分支，待在 GitHub 创建 PR 并合并）。** 已提供 FastAPI、共享契约、独立 PG/ES/MinIO、迁移、会话认证、个人课程与学习设置 API，以及 PostgreSQL 持久任务/Outbox、租约 Worker 与恢复基线。前端页面、上传、检索、问答、长期记忆与复习尚未实现。
+> **当前状态：T00–T03 已合并并验证；T04 模型接入后端已在 `feature/f11-model-gateway` 功能分支实现并通过受控测试（待 PR 合并），真实模型调用为 `NOT_RUN`。** 已提供 FastAPI、共享契约、独立 PG/ES/MinIO、迁移、会话认证、个人课程与学习设置 API、PostgreSQL 持久任务/Outbox/租约 Worker，以及 BYOK 模型配置加密、SSRF 受限出口、模型适配器与无成本模型桩。前端页面、上传、检索、问答、长期记忆与复习尚未实现。
 
 ## 设计目标
 
@@ -35,6 +35,7 @@
 - [团队实施计划入口](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)（已批准，按任务分支交付）
 - [认证、课程与学习设置](docs/superpowers/specs/20-core-features/f02-f03-auth-courses-design.md)（T02 后端验收记录）
 - [F04 PostgreSQL 持久任务与恢复](docs/superpowers/specs/10-platform/f04-job-queue-design.md)（T03 实现与验收记录）
+- [F11 Embedding 与 BYOK 模型接入](docs/superpowers/specs/20-core-features/f11-model-gateway-design.md)（T04 实现与验证记录）
 - [系统总体设计](docs/superpowers/specs/00-overview/system-design.md)
 - [团队交付与功能拆分](docs/superpowers/specs/00-overview/team-delivery-design.md)
 - [F00 共享工程与 API 契约](docs/superpowers/specs/10-platform/f00-shared-contracts-design.md)
@@ -145,7 +146,7 @@ docker compose -p zhiyi-dev \
 1. 在 `AUTH_ORIGINS` 中配置允许的完整来源，生产环境仅接受 HTTPS。写请求需携带允许的 Origin，缺失时校验 Referer。前端开发使用同源代理。
 2. 向 `POST /auth/register` 或 `POST /auth/login` 提交邮箱和 12–128 个字符的密码。客户端需保留两个 HttpOnly Cookie。会话默认 7 天，使用 `SESSION_DAYS` 调整。
 3. 调用 `GET /auth/session` 获取 CSRF 令牌。除注册、登录外，写操作都要发送 `X-CSRF-Token`。切换会话后重新获取，退出使用 `POST /auth/logout`。
-4. `POST /courses` 需要随机 `Idempotency-Key`，同一操作重试时复用。使用 `GET /courses` 分页查询，课程默认仅使用课程资料。T04 接入前，省略模型配置或传 null。
+4. `POST /courses` 需要随机 `Idempotency-Key`，同一操作重试时复用。使用 `GET /courses` 分页查询，课程默认仅使用课程资料。`generation_profile_id` 可省略或传 null，也可绑定本人未删除的 `chat` 模型配置；他人、`learning`、未知或已删除配置返回 404。`GET/POST /model-profiles`、`GET/PATCH/DELETE /model-profiles/{id}`、`POST /model-profiles/test` 与 `POST /model-profiles/{id}/test` 用于 BYOK 配置；密钥只写不回显，响应仅含不可逆指纹与能力状态。
 5. `PATCH /courses/{course_id}` 和 `PATCH /courses/{course_id}/memory-settings` 传入最新 `version` 或带引号的 `If-Match`。版本冲突返回 409，需刷新课程。记忆开关已持久化，记忆采集与读取由后续任务实现。
 6. 确认保留资料后，调用 `DELETE /courses/{course_id}?confirm=true` 并携带 `If-Match` 归档。查询时加 `include_archived=true` 可见归档课程，使用课程 PATCH 提交 `restore=true` 和最新版本恢复。
 
@@ -174,6 +175,35 @@ ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest \
 
 Worker 通过短事务 `FOR UPDATE SKIP LOCKED` 领取，默认租约 60 秒、心跳 20 秒、最多 5 次尝试，退避为 `min(300, 2 ** (attempts - 1)) + random(0, 5)` 秒，均可在 `.env` 中用 `JOB_*`、`WORKER_POLL_SECONDS` 调整。`commit_if_owner` 在同一事务内条件消费 `(task_id, lease_token, attempts)` 并校验 Outbox generation；租约过期、被接管或任务取消后旧 Worker 无法提交业务结果。超过最大尝试次数的过期租约由恢复标记为 `DEAD_LETTER`（`LEASE_EXHAUSTED`）。任务 payload 在入队和模型校验处拒绝敏感键、动态 import/handler 字段和超限内容；固定注册表拒绝未注册 task type，不从 payload 导入代码。此步骤不改变公开 HTTP API 或 OpenAPI 契约。
 
+### Embedding 与 BYOK 模型接入（T04，功能分支）
+
+迁移 `0004_model_profiles` 新增用户级 `model_profiles` 与分离的 `model_credentials`（密文与凭据不随普通查询加载）；课程通过复合外键绑定本人未删除的 `chat` 配置。密钥由 `MODEL_CREDENTIAL_MASTER_KEY` 派生 KEK，使用 AES-256-GCM 信封加密（每条凭据随机 DEK/nonce，AAD 绑定 owner/profile/purpose/key_version），接口响应、日志和错误不返回密钥。出站客户端只允许 HTTPS、解析并固定全部已校验 IP、拒绝重定向/私网/元数据/超限响应，并设置连接/读取/总超时与每用户并发/速率限制；开发私网端点仅在 `ALLOW_PRIVATE_MODEL_ENDPOINTS=true` 时开放。
+
+保存配置状态为 `UNVERIFIED`，只有主动测试才调用已注入的 provider；测试连接只发送固定最小 prompt，不读取课程原文或遍历模型列表。删除或替换配置立即清除凭据并使旧版本失效；Worker 通过 `load_active_credential` 与 `verify_active_profile` 重新检查 owner、删除标记、`AVAILABLE` 状态和版本。适配器实现 SiliconFlow `BAAI/bge-m3` 1024 维校验与 L2 归一化、OpenAI-compatible 文本/结构化/SSE 流式解析（白名单 `temperature`/`max_tokens`/`top_p`，非法结构最多一次重试，截断为 `OUTPUT_TRUNCATED`）。模型桩与受控 HTTP 响应测试已通过；真实 SiliconFlow/OpenAI-compatible 调用与真实能力探测为 `NOT_RUN`。
+
+```bash
+# T04 测试（使用受控响应/模型桩，不访问真实模型）。
+ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest \
+  backend/tests/unit/test_credential_envelope.py \
+  backend/tests/unit/test_egress_url.py \
+  backend/tests/unit/test_egress_dns.py \
+  backend/tests/unit/test_model_profile_rules.py \
+  backend/tests/unit/test_model_provider_selection.py \
+  backend/tests/contract/test_model_profiles_api.py \
+  backend/tests/contract/test_embedding_adapter.py \
+  backend/tests/contract/test_generation_adapter.py \
+  backend/tests/contract/test_model_fakes.py \
+  backend/tests/integration/test_model_profile_repository.py \
+  backend/tests/integration/test_egress_transport.py \
+  backend/tests/integration/test_model_profile_ownership.py \
+  backend/tests/integration/test_model_profile_revocation.py -q
+
+# 可选真实 Embedding 探测默认不执行；仅在用户明确授权密钥使用、次数和预算后加 --execute。
+.venv/Scripts/python.exe scripts/probe_embedding.py
+```
+
+已验证（2026-12-25）：全量 `ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest -q` 为 `369 passed`；`scripts/check_contracts.py` 通过；`scripts/probe_embedding.py` 默认输出 `NOT_RUN`。真实模型能力、真实流式/结构化能力与预算消耗仍为 `NOT_RUN`；测试探测只声明文本连接成功，不推断流式或结构化能力。
+
 ### 测试与依赖锁定
 
 ```bash
@@ -200,7 +230,7 @@ uv pip compile --python .venv/bin/python --universal --generate-hashes \
 
 计划分别提供基础设施 Compose 与完整部署 Compose，复用相同锁定基础设施镜像；部署时构建项目自身镜像，不拉取其他版本基础设施镜像。
 
-后续任务按[团队实施计划](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)推进，T03 持久任务与 Worker 在 `feature/f04-job-queue` 分支待合并，下一步为 T04 模型接入。每个阶段按对应 Spec、测试和文档验收。
+后续任务按[团队实施计划](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)推进，T04 模型接入已在 `feature/f11-model-gateway` 分支实现待合并，下一步为 T05 文档上传与解析。每个阶段按对应 Spec、测试和文档验收。
 
 ## 评测承诺
 
@@ -250,8 +280,8 @@ git config core.hooksPath .githooks
 - 资料分为三个独立集合：六份 PPTX 属于“软件测试”（第一门评测课程候选）；`课件(1).pdf` 按用户说明属于“软件项目管理”；两份 Markdown 属于“EasyV 工程架构笔记”。不得跨集合混用证据。
 - 已实现首轮只读盘点，但 PDF 文本、图片/公式、表格和演讲者备注仍需成熟解析库核验；尚未生成或审核评测题，也没有任何真实课程评测分数。
 - 学生真实提问与已有错题仍待补充；实现者根据真实课件设计评测集、必要证据和评分 Rubric，交用户审核后才锁定数据集。
-- Embedding 使用 SiliconFlow `BAAI/bge-m3`、1024 维；`.env.example` 已提供无密钥的模型配置模板，实际密钥由用户在开发环境 `.env` 填写。T00 已实现配置读取，模型连接仍为 `NOT_RUN`。
-- 生成模型采用用户 BYOK，前端配置页填写兼容接口、模型名和密钥；后端加密保存且不回显，浏览器不直接调用模型。
+- Embedding 使用 SiliconFlow `BAAI/bge-m3`、1024 维；`.env.example` 已提供无密钥的模型配置模板，实际密钥由用户在开发环境 `.env` 填写。T04 已实现适配器的响应校验与模型桩测试，真实模型连接仍为 `NOT_RUN`。
+- 生成模型采用用户 BYOK，前端配置页填写兼容接口、模型名和密钥；后端加密保存且不回显，浏览器不直接调用模型。T04 已实现配置 API、加密存储、撤销检查与 OpenAI-compatible 适配器；真实接口能力为 `NOT_RUN`。
 - 当前首期范围为个人私有课程、无教师端、无 OCR，支持 DOCX/PPTX/PDF/Markdown。
 - 通用知识辅助默认关闭，开启后与课程引用回答明确分区；课程事实、复习卡仍只能来自课程资料。
-- F00–F14 功能技术与文件级实施计划已于 2026-12-23 审核通过；T00–T03 后端已通过测试（T03 位于功能分支待合并）。当前不提供课程上传、检索、问答、记忆或复习功能。
+- F00–F14 功能技术与文件级实施计划已于 2026-12-23 审核通过；T00–T03 已通过测试并合并，T04 后端已在功能分支通过测试（待 PR 合并），真实模型调用为 `NOT_RUN`。当前不提供课程上传、检索、问答、记忆或复习功能。

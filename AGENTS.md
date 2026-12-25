@@ -2,7 +2,7 @@
 
 ## 1. 当前阶段
 
-本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实施计划已于 2026-12-23 审核通过。T00–T02 已在独立功能分支完成后端实测并合并 `main`，包含认证、个人课程和学习设置。T03（PostgreSQL 持久任务、Outbox 与租约 Worker）已在 `feature/f04-job-queue` 功能分支实现并通过本地集成测试，等待开发者创建 PR 合并。前端页面和后续业务功能尚未实现。
+本项目采用 SDD（Spec-Driven Development，规格驱动开发）。F00–F14 功能技术与实施计划已于 2026-12-23 审核通过。T00–T03 已在功能分支完成后端实测并合并 `main`，包含认证、个人课程、学习设置以及 PostgreSQL 持久任务/Outbox/租约 Worker。T04（Embedding 与 BYOK 模型接入）已在 `feature/f11-model-gateway` 功能分支实现并通过受控测试（全量 `ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest -q` 为 `369 passed`），等待开发者创建 PR 合并；真实模型调用与能力探测为 `NOT_RUN`。前端页面和后续业务功能尚未实现。
 
 本项目是实训/演示项目，目标是保证常规演示链路可用；生产级解析隔离、备份恢复、监控、最小权限和物理删除不作为首期验收项。
 

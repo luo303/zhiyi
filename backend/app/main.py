@@ -13,6 +13,7 @@ from app.db.session import create_engine, session_factory
 from app.services.identity import IdentityService, LoginLimits
 from app.services.courses import CourseService
 from app.services.models import ModelProfileService
+from app.adapters.models.openai import OpenAICompatibleProbe
 from app.core.health import probe_dependencies
 from app.core.logging import SecretRedactionFilter, configure_logging
 from app.core.time import new_request_id
@@ -48,6 +49,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.identity = IdentityService(app.state.sessions, settings.session_days)
     app.state.courses = CourseService(app.state.sessions, settings)
     app.state.model_profiles = ModelProfileService(app.state.sessions, settings)
+    if settings.app_env != "test":
+        app.state.model_profiles.probe = OpenAICompatibleProbe(settings)
     app.state.login_limits = LoginLimits()
 
     @app.exception_handler(OperationalError)

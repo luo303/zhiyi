@@ -1,6 +1,6 @@
 # F11 Embedding 与用户 BYOK 模型接入技术方案
 
-- 状态：已批准待开发（2026-12-23）；尚未实现或调用真实模型；2026-12-25 明确 Embedding 由部署方启动时配置校验，结构化降级只适用于可选组件
+- 状态：已实现并通过受控响应/模型桩测试（2026-12-25，`feature/f11-model-gateway` 功能分支待 PR 合并）；真实模型调用与能力探测 `NOT_RUN`；2026-12-25 明确 Embedding 由部署方启动时配置校验，结构化降级只适用于可选组件
 - 日期：2026-12-23
 - 前置：F00/F02/F04
 - 责任：模型接入负责人
@@ -124,3 +124,13 @@ Embedding 请求使用部署配置的固定 base URL 和密钥，批大小/输�
 4. Embedding 1024 维、条数/顺序/模型/非法数值校验正确。
 5. 删除/撤销 profile 后 Worker 不能继续调用；默认 chat/learning 选择规则正确。
 6. 真实接口能力只在用户明确触发时验证，未调用前标 `NOT_RUN`。
+
+## 9. T04 实现与验证记录（2026-12-25）
+
+- 迁移 `0004_model_profiles` 新增 `model_profiles`、`model_credentials`、默认 chat 部分唯一索引与 `courses (generation_profile_id, owner_id)` 复合外键；软删除 profile 时清除可用凭据，配置指纹由非秘密配置按规范化 JSON 计算。
+- 凭据信封加密使用 `cryptography` 51.0.1 的 AES-256-GCM 与 HKDF-SHA256：`MODEL_CREDENTIAL_MASTER_KEY` 派生 KEK，每次封装生成随机 256-bit DEK 与独立 96-bit nonce，AAD 绑定 owner/profile/purpose/key_version；密钥字段使用 `SecretStr`，解密对象与密文 repr 脱敏，不进入 API 响应、日志或任务 payload。
+- 出口安全实现 URL 规范化、私网/元数据/混淆 IP 拒绝、DNS 全量校验与固定已校验 IP 连接，连接实际 peer 不一致即拒绝；禁止重定向，限制响应体/流大小、连接/读取/总超时、TLS 校验与每用户并发/速率；`ALLOW_PRIVATE_MODEL_ENDPOINTS=true` 时才开放受控私网 HTTP/端口。请求不携带 `Authorization`、完整 URL 或密钥到错误。
+- BYOK API 实现配置列表/创建/查看/替换/删除与未保存/已保存连接测试；保存为 `UNVERIFIED`，替换/删除需要 CSRF、归属、版本和确认，变更配置会重置验证状态；测试连接只发送固定最小 prompt，不读取课程原文或遍历模型列表，错误只映射稳定错误码。删除或替换后 `load_active_credential` 与事务内 `verify_active_profile` 重新检查 owner、deleted_at、`AVAILABLE` 状态与版本，旧版本任务无法继续使用撤销凭据。
+- 适配器实现 SiliconFlow `BAAI/bge-m3` Embedding（保守批大小 16、单输入 4096 字符，严格校验条数/顺序/模型/1024 维/有限浮点并做 L2 归一化）与 OpenAI-compatible 生成（参数白名单、结构化 JSON 解析/Schema 校验与一次有界重试、SSE 帧解析、`OUTPUT_TRUNCATED` 截断错误）。`fakes.py` 提供可记录、可编程且不伪装真实能力的测试桩；固定注册表 `ModelProtocolRegistry` 只接受显式协议对象，不接受字符串/import 路径或密钥。
+- `scripts/probe_embedding.py` 默认输出 `NOT_RUN` 不执行真实调用；仅在用户明确授权密钥使用、次数和预算后以 `--execute` 运行，不读取课程资料，输出过滤后的实际模型/维度/用量或稳定错误码。探测只声明文本连接成功，不推断流式或结构化能力。
+- 已验证（2026-12-25）：受控响应/模型桩契约测试与 PostgreSQL 集成测试通过，全量 `ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest -q` 为 `369 passed`；`scripts/check_contracts.py` 通过并通过契约测试固定响应无密钥；`scripts/probe_embedding.py` 默认执行输出 `NOT_RUN`。真实 SiliconFlow/OpenAI-compatible 接口调用、真实流式/结构化能力、预算消耗和完整前端页面仍为 `NOT_RUN`。
