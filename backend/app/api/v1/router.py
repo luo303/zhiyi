@@ -5,7 +5,7 @@ from starlette.responses import Response
 from app.core.errors import error_response
 from app.core.health import DependencyProbe, unavailable_dependencies
 from app.schemas.api_models import ErrorResponse, LiveResponse, ReadinessResponse
-from app.api.v1 import courses, identity
+from app.api.v1 import courses, identity, model_profiles
 
 
 ERROR_RESPONSES = {
@@ -15,6 +15,7 @@ ERROR_RESPONSES = {
 
 router = APIRouter()
 router.include_router(identity.router)
+router.include_router(model_profiles.router)
 router.include_router(courses.router)
 
 

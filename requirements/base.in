@@ -16,6 +16,10 @@ psycopg[binary]==3.2.13
 elasticsearch==8.15.1
 minio==7.2.20
 
+# Runtime: T04 model credential AES-256-GCM AEAD and HKDF-SHA256 key derivation.
+# Chosen over hand-written crypto or libsodium bindings; version is hash-locked.
+cryptography==51.0.1
+
 # Static Compose contract checks (Docker Compose remains the runtime authority).
 PyYAML==6.0.3
 

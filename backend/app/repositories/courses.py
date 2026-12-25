@@ -32,12 +32,24 @@ def page(
     return db.execute(text(sql), params).mappings().all()
 
 
-def create(db: Session, owner: UUID, course: UUID, title: str, description: str, profile: str):
+def create(
+    db: Session,
+    owner: UUID,
+    course: UUID,
+    title: str,
+    description: str,
+    profile: str,
+    *,
+    generation_profile_id: UUID | None = None,
+):
     return (
         db.execute(
             text("""
-        INSERT INTO courses (id, owner_id, title, description, active_index_alias, embedding_profile)
-        VALUES (:id, :owner, :title, :description, :alias, :profile) RETURNING *
+        INSERT INTO courses
+            (id, owner_id, title, description, active_index_alias, embedding_profile,
+             generation_profile_id)
+        VALUES (:id, :owner, :title, :description, :alias, :profile, :generation_profile)
+        RETURNING *
     """),
             dict(
                 id=course,
@@ -46,6 +58,7 @@ def create(db: Session, owner: UUID, course: UUID, title: str, description: str,
                 description=description,
                 alias=f"zhiyi-course-{course.hex}",
                 profile=profile,
+                generation_profile=generation_profile_id,
             ),
         )
         .mappings()

@@ -1,5 +1,7 @@
 from enum import StrEnum
 
+from app.domain.models import ModelProfileStatus, ModelProtocol, ModelPurpose
+
 
 class AnswerMode(StrEnum):
     COURSE_ONLY = "COURSE_ONLY"
