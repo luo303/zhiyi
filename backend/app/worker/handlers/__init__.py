@@ -1,4 +1,4 @@
-"""Built-in fixed worker handlers. Downstream features add explicit entries in registry."""
+"""Built-in fixed worker handlers; downstream features add explicit registry entries."""
 
 from app.services.jobs import JobContext
 
@@ -9,3 +9,5 @@ def noop_handler(context: JobContext) -> None:
 
 
 noop = noop_handler
+
+__all__ = ["noop", "noop_handler"]

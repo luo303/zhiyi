@@ -23,6 +23,9 @@ cryptography==51.0.1
 # Static Compose contract checks (Docker Compose remains the runtime authority).
 PyYAML==6.0.3
 
+# Runtime: streaming multipart/form-data parsing for T05 document uploads (required by FastAPI forms).
+python-multipart==0.0.37
+
 # Test/contract: in-process HTTP and behavior tests.
 httpx2==2.18.2
 pytest==9.0.3

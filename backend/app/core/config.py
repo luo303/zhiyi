@@ -133,6 +133,13 @@ class Settings(BaseSettings):
     model_max_requests_per_minute: int = Field(default=30, ge=1, le=600)
     model_max_retries: int = Field(default=1, ge=0, le=3)
 
+    # Document upload limits and staging policy (F05). Staging lives in a
+    # controlled directory; raw file names are never used as object paths.
+    document_max_bytes: int = Field(default=50 * 1024 * 1024, ge=1, le=50 * 1024 * 1024)
+    document_max_files: int = Field(default=20, ge=1, le=20)
+    document_temp_dir: str | None = None
+    document_presign_seconds: int = Field(default=300, ge=30, le=3600)
+
     def __init__(self, /, **values: Any) -> None:
         try:
             super().__init__(**values)
