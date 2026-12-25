@@ -438,7 +438,10 @@ export default function CoursePage() {
               {streaming ? '回答中…' : '发送'}
             </button>
           </div>
-          <div className="muted small composer-hint">回答只基于当前课程中已就绪的资料。</div>
+          <div className="muted small composer-hint">
+            回答只基于当前课程中已就绪的资料。对话完成后会在后台提炼长期记忆，可在{' '}
+            <Link to="/memory">记忆</Link> 页查看或关闭。
+          </div>
         </section>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { clearModelSettings, errorMessage, getModelSettings, saveModelSettings } from '../api'
 import type { ModelSettings } from '../types'
 
@@ -133,6 +134,10 @@ export default function SettingsPage() {
           </p>
           <p className="muted small">
             API Key 仅在服务端加密保存，接口不会回显。
+          </p>
+          <p className="muted small">
+            长期记忆提炼也会使用当前配置的模型（每轮回答后会在后台额外调用一次）。可在{' '}
+            <Link to="/memory">记忆</Link> 页切换“自动保存 / 仅待确认 / 关闭”。
           </p>
           {error && <div className="banner banner-error">{error}</div>}
           {notice && <div className="banner banner-success">{notice}</div>}

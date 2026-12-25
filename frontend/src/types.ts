@@ -69,3 +69,64 @@ export type Conversation = {
 export type ConversationDetail = Conversation & {
   messages: Message[]
 }
+
+export type MemoryCategory = "profile" | "preference" | "habit" | "goal" | "project" | "rule"
+export type MemoryMode = "auto" | "suggest" | "off"
+
+export type MemoryItem = {
+  id: number
+  category: MemoryCategory
+  value: string
+  scope: string
+  status: "active" | "archived"
+  version: number
+  created_at: string
+  updated_at: string
+  source: "manual" | "chat" | null
+  automatic: boolean
+  evidence: string | null
+  message_id: number | null
+  conversation_id: number | null
+}
+
+export type MemoryProfile = {
+  facts: { id: number; text: string }[]
+  behavior: { id: number; text: string }[]
+}
+
+export type MemoryCandidate = {
+  id: number
+  conversation_id: number
+  message_id: number
+  category: MemoryCategory
+  value: string
+  scope: string
+  evidence: string
+  action: "create" | "update" | "reinforce"
+  target_id: number | null
+  base_version: number
+  certainty: "explicit" | "inferred"
+  status: "pending" | "accepted" | "rejected"
+  created_at: string
+  target_value: string | null
+  target_version: number | null
+  target_status: "active" | "archived" | null
+}
+
+export type MemoryVersion = {
+  version: number
+  category: MemoryCategory
+  value: string
+  scope: string
+  status: "active" | "archived"
+  source: "manual" | "chat"
+  automatic: boolean
+  message_id: number | null
+  conversation_id: number | null
+  created_at: string
+  evidence: string | null
+}
+
+export type MemorySettings = {
+  mode: MemoryMode
+}

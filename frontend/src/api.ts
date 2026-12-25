@@ -5,7 +5,14 @@ import type {
   ConversationDetail,
   Course,
   DocumentItem,
+  MemoryCandidate,
+  MemoryCategory,
+  MemoryItem,
+  MemoryMode,
   ModelSettings,
+  MemoryProfile,
+  MemorySettings,
+  MemoryVersion,
 } from "./types"
 
 const API_BASE = '/api/v1'
@@ -252,4 +259,73 @@ export async function streamMessage(
     }
   }
   if (buffer.trim()) handleStreamBlock(buffer, handlers)
+}
+
+export function getMemories(): Promise<MemoryItem[]> {
+  return apiFetch<{ items: MemoryItem[] }>("/memories").then((value) => value.items)
+}
+
+export function getMemoryProfile(): Promise<MemoryProfile> {
+  return apiFetch("/memories/profile")
+}
+
+export function createMemory(payload: {
+  category: MemoryCategory
+  value: string
+  scope: string
+}): Promise<MemoryItem> {
+  return apiFetch("/memories", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateMemory(
+  memoryId: number,
+  payload: {
+    expected_version: number
+    category?: MemoryCategory
+    value?: string
+    scope?: string
+    status?: "active" | "archived"
+  },
+): Promise<MemoryItem> {
+  return apiFetch(`/memories/${memoryId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  })
+}
+
+export function getMemoryVersions(memoryId: number): Promise<MemoryVersion[]> {
+  return apiFetch<{ items: MemoryVersion[] }>(`/memories/${memoryId}/versions`).then(
+    (value) => value.items,
+  )
+}
+
+export function getMemoryCandidates(): Promise<MemoryCandidate[]> {
+  return apiFetch<{ items: MemoryCandidate[] }>("/memory-candidates").then(
+    (value) => value.items,
+  )
+}
+
+export function decideMemoryCandidate(
+  candidateId: number,
+  decision: "accept" | "reject",
+  value?: string,
+): Promise<{ decision: string; memory_id: number | null }> {
+  return apiFetch(`/memory-candidates/${candidateId}/decision`, {
+    method: "POST",
+    body: JSON.stringify({ decision, ...(value ? { value } : {}) }),
+  })
+}
+
+export function getMemorySettings(): Promise<MemorySettings> {
+  return apiFetch("/memory-settings")
+}
+
+export function setMemorySettings(mode: MemoryMode): Promise<MemorySettings> {
+  return apiFetch("/memory-settings", {
+    method: "PATCH",
+    body: JSON.stringify({ mode }),
+  })
 }

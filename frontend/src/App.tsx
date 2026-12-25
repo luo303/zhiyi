@@ -4,6 +4,7 @@ import { clearToken, getToken } from './api'
 import AuthPage from './pages/AuthPage'
 import CoursePage from './pages/CoursePage'
 import CoursesPage from './pages/CoursesPage'
+import MemoryPage from './pages/MemoryPage'
 import SettingsPage from './pages/SettingsPage'
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -20,6 +21,7 @@ function AppNav() {
       <Link className="brand" to="/">知忆</Link>
       <div className="nav-links">
         <Link className="nav-link" to="/">课程</Link>
+        <Link className="nav-link" to="/memory">记忆</Link>
         <Link className="nav-link" to="/settings">模型设置</Link>
         <button
           className="btn btn-ghost"
@@ -45,6 +47,7 @@ export default function App() {
           <Route path="/register" element={<AuthPage mode="register" />} />
           <Route path="/" element={<RequireAuth><CoursesPage /></RequireAuth>} />
           <Route path="/courses/:courseId" element={<RequireAuth><CoursePage /></RequireAuth>} />
+          <Route path="/memory" element={<RequireAuth><MemoryPage /></RequireAuth>} />
           <Route path="/settings" element={<RequireAuth><SettingsPage /></RequireAuth>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
