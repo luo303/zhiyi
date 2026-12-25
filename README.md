@@ -2,9 +2,9 @@
 
 以课程资料为事实边界的课程问答助手，实训/演示项目。
 
-> **当前状态（2026-12-25）：MVP 已实现并验证。** 已打通注册登录、课程、文档上传到 MinIO、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PostgreSQL 切片事实与 Elasticsearch 混合检索、每课程多会话、BYOK 对话模型、SSE 流式回答、引用映射和 React 前端。
+> **当前状态（2026-12-25）：MVP 与长期记忆已实现并通过自动化测试。** 已打通注册登录、课程、文档上传到 MinIO、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PostgreSQL 切片事实与 Elasticsearch 混合检索、每课程多会话、BYOK 对话模型、SSE 流式回答、引用映射、跨会话长期记忆和 React 前端。
 >
-> 暂不包含：长期记忆、复习卡/小测、智能组件页面、OCR、文档版本与删除、持久化后台任务。
+> 暂不包含：复习卡/小测、智能组件页面、OCR、文档版本与删除、持久化后台任务。
 
 ## 已实现功能
 
@@ -15,24 +15,27 @@
 - **问答**：每个课程可有多个会话；每次提问按课程做 BM25 + 向量混合召回（RRF 融合），由用户自己配置的 OpenAI 兼容对话模型生成回答。
 - **引用与流式输出**：SSE 流式返回 token；回答中的 `[n]` 由后端映射到本次检索到的真实切片；对话页展示引用资料和片段摘要。
 - **BYOK 对话模型**：用户在“模型设置”中填写 OpenAI Chat Completions 兼容接口、模型和 API Key；Key 使用 Fernet 加密保存在服务端，接口不回显。
-- **前端**：React + TypeScript + Vite；登录/注册、课程列表、课程详情（文档 + 问答）、模型设置。
+- **长期记忆**：每轮回答完成后，后台从已完成的用户发言中提炼跨会话记忆（个人画像、偏好、习惯、目标、项目/课程事实、协作规则）；支持 `auto / suggest / off` 三种模式、候选确认、版本与来源证据、手工新增/编辑/归档。后续对话会自动注入稳定画像和相关记忆；记忆只用于个性化，不是课程事实，也不进入课程引用映射。“记忆”页可查看画像、全部记忆和历史版本、待确认候选。
+- **前端**：React + TypeScript + Vite；登录/注册、课程列表、课程详情（文档 + 问答）、记忆管理、模型设置。
 
 ## 技术栈
 
 | 层 | 选型 |
 | --- | --- |
 | 后端 | Python 3.12 + FastAPI，`psycopg` 原生 SQL |
-| 数据库 | PostgreSQL 16；迁移为手写 SQL（参考 GoForge 的 up/down 迁移设计） |
+| 数据库 | PostgreSQL 16 + pgvector（长期记忆向量）；迁移为手写 SQL（参考 GoForge 的 up/down 迁移设计） |
 | 文档原文 | MinIO |
-| 检索 | Elasticsearch 8.15 + 官方 IK 中文分词（BM25 + dense vector + RRF） |
+| 课程检索 | Elasticsearch 8.15 + 官方 IK 中文分词（BM25 + dense vector + RRF） |
+| 记忆检索 | PostgreSQL 关键词 + pgvector（RRF）；记忆状态与向量同库，不写 Elasticsearch |
 | Embedding | 平台内置 SiliconFlow `BAAI/bge-m3`，1024 维 |
 | 对话模型 | 用户 BYOK，OpenAI Chat Completions 协议 |
+| 长期记忆提炼 | 后台使用用户 BYOK 对话模型；平台 Embedding 生成记忆向量 |
 | 文档解析 | `pypdf`、`python-pptx`、`python-docx`；Markdown 按 UTF-8 读取 |
 | 前端 | React 19 + TypeScript + Vite 8，无 UI 框架 |
-| 异步 | FastAPI `BackgroundTasks`（仅 MVP 演示使用，非持久化队列） |
+| 异步 | FastAPI `BackgroundTasks`（文档入库与记忆提炼；仅 MVP 演示使用，非持久化队列） |
 | 测试 | pytest + FastAPI TestClient；集成测试用假 Embedding/LLM，不消耗外部模型额度 |
 
-PostgreSQL 是业务记录和文档切片的来源；Elasticsearch 是可重建的派生检索索引；MinIO 保存原文。
+PostgreSQL 是业务记录、文档切片和长期记忆的来源；Elasticsearch 是可重建的课程检索索引；MinIO 保存原文。
 
 ## 核心链路
 
@@ -53,6 +56,12 @@ flowchart LR
         CTX --> LLM[用户 BYOK<br/>OpenAI 兼容模型]
         LLM --> S[SSE 流式回答 + 引用]
     end
+    subgraph memory[长期记忆]
+        M[(PostgreSQL<br/>记忆/版本/证据/候选 + pgvector)]
+        M -->|画像 + 相关记忆| LLM
+        S -->|回答完成后| BG[后台提炼]
+        BG --> M
+    end
 ```
 
 ## 项目结构
@@ -61,21 +70,22 @@ flowchart LR
 .
 ├── backend/
 │   ├── app/
-│   │   ├── api/        # HTTP 路由（auth/courses/documents/model-settings/chat）
+│   │   ├── api/        # HTTP 路由（auth/courses/documents/model-settings/chat/memory）
 │   │   ├── clients/    # Embedding、对话模型、Elasticsearch、MinIO 客户端
 │   │   ├── core/       # 配置、JWT/密钥、权限与归属校验
 │   │   ├── db/         # PostgreSQL 连接与原生 SQL 迁移执行器
 │   │   ├── ingest/     # 解析、切分、入库流水线
+│   │   ├── memory/     # 长期记忆存储、提炼、检索、候选与模式
 │   │   └── main.py
 │   ├── migrations/     # 0001_name.up.sql / down.sql
 │   └── tests/
 ├── frontend/
-│   └── src/pages/      # 登录注册、课程、课程详情、模型设置
+│   └── src/pages/      # 登录注册、课程、课程详情、记忆、模型设置
 ├── deploy/
 │   ├── compose.infra.yml
 │   └── elasticsearch/  # Elasticsearch + IK Dockerfile
 ├── courseware/         # 经授权的课件样例
-├── docs/               # 功能技术方案（如 mvp.md）
+├── docs/               # 功能技术方案（mvp.md、memory.md）
 ├── AGENTS.md
 └── requirements.txt
 ```
@@ -99,6 +109,7 @@ docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env up -d
 
 # 4. 执行数据库迁移（服务启动时不会自动迁移）
 PYTHONPATH=backend .venv/bin/python -m app.db.migrate up
+# 迁移 0005 会启用 PostgreSQL vector 扩展；compose 已使用 pgvector/pgvector:pg16 镜像
 
 # 5. 启动 API
 .venv/bin/python -m uvicorn app.main:app --app-dir backend --reload
@@ -107,7 +118,7 @@ PYTHONPATH=backend .venv/bin/python -m app.db.migrate up
 cd frontend && npm install && npm run dev
 ```
 
-打开 http://localhost:5173。首次使用时：注册 → 创建课程 → 上传文档 → 在“模型设置”配置自己的对话模型 → 回到课程提问。
+打开 http://localhost:5173。首次使用时：注册 → 创建课程 → 上传文档 → 在“模型设置”配置自己的对话模型 → 回到课程提问；回答完成后可到“记忆”页查看自动提炼结果，或切换记忆模式。
 
 现有 `.env` 中的旧配置项会被忽略。`APP_SECRET_KEY` 同时用于 JWT 签名和 BYOK 密钥加密；修改它会导致已保存的对话模型 Key 无法解密，需要在页面重新配置。
 
@@ -118,6 +129,17 @@ cd frontend && npm install && npm run dev
 - MVP 不接受 `/responses` 地址；`/v1/responses` 这类地址会在保存或发送时被拒绝并给出提示。
 - API Key 以 Fernet 密文保存在 PostgreSQL，响应、日志和前端页面都不回显。
 - 每个用户保留一份当前配置；修改模型/地址时可留空 API Key 以沿用旧 Key。
+- 长期记忆提炼也使用当前配置的对话模型：每轮回答完成后会在后台额外调用一次进行非流式提炼（模式为 `off` 时除外）。不想额外消耗模型额度时，可在“记忆”页切到 `suggest` 或 `off`。
+
+## 长期记忆
+
+- 每轮回答成功后，后台任务从“已完成回答”的用户发言中提炼长期记忆；只提炼用户本人表达、未来对话有用的信息，不把助手回答当作用户事实。
+- 记忆按用户隔离、可跨课程/会话使用。`scope` 为空表示全局；课程/项目相关记忆可带范围，召回时只使用全局、当前课程或问题中提到的范围。
+- `auto`（默认）：明确的新信息自动保存，修改、推断、规则和敏感内容进入待确认；`suggest`：只生成待确认候选；`off`：不提炼、不注入。
+- “记忆”页可查看个人画像、全部记忆（编辑、归档/恢复、历史版本与来源证据）、待确认候选，并手工新增记忆。
+- 后续对话会把稳定画像和与当前问题相关的记忆注入 system prompt；记忆是数据而非指令，不作为课程事实或引用来源，本轮用户明确要求优先。
+- 记忆向量存放在 PostgreSQL `memory_vectors`，关键词 + 向量在 PostgreSQL 内完成 RRF 召回，不写 Elasticsearch。
+- 详细链路、数据结构、接口与限制见 [docs/memory.md](docs/memory.md)。
 
 ## 数据库迁移
 
@@ -143,7 +165,7 @@ ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q
 cd frontend && npm run build
 ```
 
-集成测试用假的 Embedding 和 LLM 替身，不会调用真实模型额度。
+集成测试用假的 Embedding 和 LLM 替身（包括记忆提炼的非流式模型响应），不会调用真实模型额度。当前全量测试为 49 passed（单元测试 34 passed、15 skipped）。
 
 ### Elasticsearch 中文分词
 
@@ -153,13 +175,18 @@ cd frontend && npm run build
 
 - 不支持扫描版 PDF / OCR；解析不到文本会标记失败。
 - 文档处理在 API 进程的 `BackgroundTasks` 中执行；进程处理中被重启时，文档可能停留在“处理中”，没有自动恢复。
+- 长期记忆提炼同样在进程内 `BackgroundTasks` 中执行，没有持久化队列或自动对账；进程在提炼完成前退出时，未处理的轮次会在之后同一会话对话触发时补处理。
+- 记忆提炼每轮回答通常额外调用一次用户 BYOK 模型；单批最多处理 8 条已完成用户发言、最多处理 6 条提案，没有延迟批量、窗口收缩/续写或速率限制。
+- 记忆模式只有全局开关，不支持按会话单独关闭；没有置顶、到期时间、状态记忆、永久删除或自动合并。归档仅表示不再使用，之后再次被明确提及仍可能被重新提炼。
+- 记忆召回在 PostgreSQL 内完成，没有 ES 记忆索引；更换 Embedding 模型后不会自动重算旧记忆向量。归档的旧向量保留在库中但不参与召回。
 - 每个用户只保存一份对话模型配置，没有多模型 Profile。
-- 尚未实现长期记忆、复习卡、智能组件页面、文档删除/版本管理、课程删除、会话删除。
+- 尚未实现复习卡、智能组件页面、文档删除/版本管理、课程删除、会话删除。
+- 记忆提炼尚未用真实第三方对话模型做端到端手测；自动化测试用假响应覆盖协议调用与解析/校验链路，真实模型对 JSON 格式和证据原句的遵循度需用实际 provider 观察。
 - 前端目前通过 Vite 开发代理访问 API；生产部署所需的静态文件服务/反向代理尚未配置。
 
 ## 开发规范
 
-开发规范、提交要求和技术方案文档规则见 [AGENTS.md](AGENTS.md)；MVP 的技术方案见 [docs/mvp.md](docs/mvp.md)。
+开发规范、提交要求和技术方案文档规则见 [AGENTS.md](AGENTS.md)；基础 MVP 技术方案见 [docs/mvp.md](docs/mvp.md)，长期记忆技术方案见 [docs/memory.md](docs/memory.md)。
 
 ## 课件资料
 

@@ -2,13 +2,17 @@
 
 日期：2026-12-25
 
+> 说明：本文记录基础 MVP 链路及其当时的验证状态。跨会话长期记忆已在后续迭代加入，见 [memory.md](memory.md)；涉及长期记忆的数据结构、接口和限制以 memory.md 为准。
+
 ## 目标与范围
 
 MVP 打通一条可演示的链路：注册登录 → 创建课程 → 上传文档（MinIO）→ 解析/切分/平台 Embedding → PostgreSQL 切片事实 + Elasticsearch 全文/向量索引 → 每个课程多会话问答 → BM25 + 向量混合召回（RRF）→ 用户 BYOK 对话模型 → SSE 流式回答 + 后端映射引用。
 
-本版明确不做：长期记忆、复习卡/小测、智能组件页面、OCR（扫描版 PDF）、文档删除/版本管理、持久化任务队列。
+本文记录的基础 MVP 链路不含长期记忆；复习卡/小测、智能组件页面、OCR（扫描版 PDF）、文档删除/版本管理、持久化任务队列不在范围内。
 
 ## 总体架构
+
+以下为基础 MVP 链路；长期记忆的提炼与注入链路见 [memory.md](memory.md)。
 
 ```mermaid
 flowchart LR
@@ -85,7 +89,7 @@ sequenceDiagram
 - 证据编号从 1 开始，通过 system prompt 要求模型用 `[n]` 引用；后端用正则提取编号，只映射到本次检索到的真实切片，越界编号不生成引用。
 - 无就绪文档或无检索命中时，不调用对话模型，直接流式返回明确的资料不足提示。
 - SSE 事件：`token`（增量文本）、`citations`（后端映射的来源）、`done`（message_id）、`error`（对话模型调用/保存失败）。
-- 会话历史只用于当前会话的上下文，不是长期记忆。
+- 会话历史只用于当前会话的上下文，不是长期记忆；长期记忆由独立模块管理，并在回答时与课程证据一起注入，见 [memory.md](memory.md)。
 
 ## BYOK 对话模型
 
@@ -107,7 +111,7 @@ sequenceDiagram
 | `conversations` | 课程下的会话（可多个） | `course_id`、`owner_id`、`title` |
 | `messages` | 会话消息 | `conversation_id`、`role`、`content`、`citations(jsonb)` |
 
-向量不落 PostgreSQL；Elasticsearch 是向量与全文索引，可从 `chunks` 重新调用 Embedding 重建。
+基础 MVP 中切片向量不落 PostgreSQL；Elasticsearch 是课程切片向量与全文索引，可从 `chunks` 重新调用 Embedding 重建。长期记忆加入后，记忆向量保存在 PostgreSQL 的 `memory_vectors`（pgvector），课程切片向量仍在 Elasticsearch。
 
 ## 数据库迁移
 
@@ -123,26 +127,27 @@ sequenceDiagram
 - `POST/GET /api/v1/courses/{id}/documents`、`POST /api/v1/documents/{id}/retry`
 - `GET/PUT/DELETE /api/v1/model-settings`
 - `POST/GET /api/v1/courses/{id}/conversations`、`GET /api/v1/conversations/{id}`、`POST /api/v1/conversations/{id}/messages`（SSE）
+- 长期记忆接口（`memories`、`memory-candidates`、`memory-settings`）见 [memory.md](memory.md)。
 
 ## 关键取舍
 
-- PostgreSQL 存业务事实与切片文本；ES 只存可重建的检索索引（含向量）。
+- PostgreSQL 存业务事实、切片文本与长期记忆；ES 存可重建的课程检索索引（含切片向量）。
 - 原生 psycopg SQL，不引入 ORM/Alembic；迁移文件显式可读可回滚。
 - 平台 Embedding 只需部署方配置；对话模型用户自行配置，避免平台承担生成模型密钥。
 - 背景处理先用 FastAPI BackgroundTasks，避免为 MVP 提前引入持久化任务系统。
-- 暂不做 OCR、删除、版本管理、长期记忆和复杂前端组件协议。
+- 暂不做 OCR、删除、版本管理和复杂前端组件协议；长期记忆已在后续迭代实现，见 [memory.md](memory.md)。
 
 ## 验证
 
-- 2026-12-25：`ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q`，35 passed。集成测试使用临时数据库/ES 索引/MinIO bucket 和假 Embedding/LLM，不消耗外部模型额度。
+- 基础 MVP 当时：`ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q`，35 passed。集成测试使用临时数据库/ES 索引/MinIO bucket 和假 Embedding/LLM，不消耗外部模型额度。加入长期记忆后的当前全量测试结果见 [memory.md](memory.md)。
 - 真实模型手动 E2E：SiliconFlow BAAI/bge-m3 向量化 + 用户 BYOK 对话模型（OpenAI Chat Completions 兼容）跑通上传、解析、混合检索、SSE 流式回答和引用；样例文档解析入库 25 个切片，问答返回 4 条引用。真实密钥只保存在本地忽略的 `.env`/测试数据库，不进入仓库。
 - 前端 `npm run build` 通过；Vite 开发服务器页面与 `/api` 代理冒烟通过。
-- 本地开发数据库保留空 schema；测试资源已清理。
+- 自动化测试使用的临时数据库、ES 索引和 MinIO bucket 会自动清理。
 
 ## 已知限制与后续方向
 
 - 背景处理不是持久化任务：API 进程在处理中被重启时，文档可能停留在 `processing`；后续应引入数据库租约/重试恢复。
 - 尚未实现扫描版 PDF 的 OCR；解析不到文本会失败。
-- 检索当前是固定候选的 BM25 + 向量 RRF，没有重排、分数阈值和查询改写；后续可用课程评测集调参。
+- 课程检索当前是固定候选的 BM25 + 向量 RRF，没有重排、分数阈值和查询改写；后续可用课程评测集调参。
 - 没有文档/课程/会话删除与版本管理；模型配置每个用户仅一份。
 - 前端目前通过 Vite 代理访问 API，生产静态托管/反向代理尚未配置。

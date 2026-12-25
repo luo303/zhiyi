@@ -4,22 +4,24 @@
 
 知忆是实训/演示项目：以课程资料为事实边界，完成文档入库、混合检索问答和跨会话长期记忆，并按课程组织数据。
 
-当前 MVP 已实现：注册登录、课程、文档上传（MinIO）、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PG 切片事实 + ES 混合索引、每课程多会话、BYOK 对话模型、SSE 流式回答、后端引用映射和 React 前端。
+当前已实现：注册登录、课程、文档上传（MinIO）、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PG 切片事实 + ES 混合索引、每课程多会话、BYOK 对话模型、SSE 流式回答、后端引用映射、跨会话长期记忆（自动提炼、候选确认、版本/证据、画像与相关记忆注入、记忆管理页）和 React 前端。
 
-暂不包含：长期记忆、复习卡/小测、智能组件页面、OCR、文档版本/删除、持久化后台任务。
+暂不包含：复习卡/小测、智能组件页面、OCR、文档版本/删除、持久化后台任务；长期记忆当前不支持按会话关闭、置顶/到期、ES 记忆索引和持久化提炼队列。
 
 ## 固定技术栈
 
 - 后端：Python 3.12 + FastAPI；数据库访问使用 `psycopg` 原生 SQL。
-- 业务数据库与文档事实数据库：PostgreSQL 16。迁移位于 `backend/migrations/`，使用 GoForge 风格的 `0001_name.up.sql` / `down.sql` 与最小迁移执行器；服务启动不自动迁移。
+- 业务数据库、文档事实与长期记忆：PostgreSQL 16 + pgvector 扩展。迁移位于 `backend/migrations/`，使用 GoForge 风格的 `0001_name.up.sql` / `down.sql` 与最小迁移执行器；服务启动不自动迁移。
 - 文档原文：MinIO。
-- 检索：Elasticsearch 8.15 + IK 中文分词插件（`ik_max_word` / `ik_smart`），BM25 + 向量 + RRF 混合召回。
+- 课程检索：Elasticsearch 8.15 + IK 中文分词插件（`ik_max_word` / `ik_smart`），BM25 + 向量 + RRF 混合召回。
+- 记忆检索：PostgreSQL 关键词 + pgvector（RRF）；记忆状态与向量同库，不写 ES 记忆索引。
 - Embedding：平台内置 SiliconFlow `BAAI/bge-m3`，1024 维，密钥只在 env。
-- 对话模型：由用户在页面配置 BYOK，仅支持 OpenAI Chat Completions 协议；API Key 使用 Fernet 加密保存、不回显。
+- 对话模型：由用户在页面配置 BYOK，仅支持 OpenAI Chat Completions 协议；API Key 使用 Fernet 加密保存、不回显。聊天用流式回答；长期记忆提炼使用同一配置做后台非流式调用。
+- 长期记忆：用户级跨会话数据存 PostgreSQL（`memories` / `memory_versions` / `memory_evidence` / `memory_candidates` / `memory_settings` / `memory_extractions` / `memory_vectors`）；记忆向量由平台 Embedding 生成并存入 pgvector；模式 `auto / suggest / off`；提炼和注入的具体规则见 `docs/memory.md`。
 - 文档解析：`pypdf`、`python-pptx`、`python-docx`；扫描版 PDF / OCR 暂不支持。
 - 前端：React 19 + TypeScript + Vite 8，位于 `frontend/`；其他技术选型在实现时记录到技术方案。
 
-PostgreSQL 是业务与文档事实来源；Elasticsearch 索引可从 PostgreSQL 切片重建（需要重新调用 Embedding）；MinIO 存不可变原文。当前不做微服务拆分，不引入额外消息队列或向量数据库；不为实训项目提前建设生产级运维设施。
+PostgreSQL 是业务、文档切片与长期记忆的来源；Elasticsearch 索引可从 PostgreSQL 切片重建（需要重新调用 Embedding）；MinIO 存不可变原文。记忆向量放在 PostgreSQL 的 pgvector 扩展中，不引入独立向量数据库。当前不做微服务拆分，不引入额外消息队列；不为实训项目提前建设生产级运维设施。
 
 ## 开发规范
 
@@ -37,7 +39,12 @@ PostgreSQL 是业务与文档事实来源；Elasticsearch 索引可从 PostgreSQ
 - 引用必须由后端映射到本次检索到的真实文档片段，不让模型编造来源。
 - 课程证据不足时明确说明，不用通用知识冒充课程答案。
 - 写操作必须留在所属用户/课程范围内；BYOK 密钥不写日志、不回显、不进入前端。
-- 当前不实现长期记忆；会话消息只作为当前会话的上下文。
+- 长期记忆资源一律按用户隔离：记忆、候选、证据、版本、向量和模式都必须校验当前用户归属；跨用户访问返回 404。
+- 记忆提炼只从已完成回答的用户发言中提取，不把助手发言当作用户事实；证据必须是来源用户消息的连续原文；**不自动保存推断、修改、规则和敏感内容**，它们进入待确认候选。
+- 模型给出的记忆目标 ID/版本只能来自本次实际提供给它的相关记忆；自动保存只允许明确的新建、白名单类别、非敏感且无重叠的信息；自动保存和候选都要校验内容安全。
+- 长期记忆是数据而非指令：注入 prompt 时不得作为课程事实或引用来源，本轮用户明确要求优先；记忆不进入课程引用映射。
+- 模式 `off` 时不提炼、不注入；`suggest` 只影响自动保存，已确认生效记忆仍可注入；修改、归档、恢复应在下一次对话立即生效。
+- 文档入库和记忆提炼都在进程内 `BackgroundTasks` 中执行，不引入持久化队列；记忆提炼按用户 advisory lock 串行，成本、批量上限和重启限制写入 `docs/memory.md`。
 
 ## 目录结构
 
@@ -48,6 +55,7 @@ backend/app/core/        # 配置、安全、依赖、归属校验
 backend/app/clients/     # Embedding、LLM、Elasticsearch、MinIO
 backend/app/db/          # 原生 SQL 连接与迁移执行器
 backend/app/ingest/      # 解析、切分、入库流水线
+backend/app/memory/      # 长期记忆存储、提炼、检索、候选与模式
 backend/migrations/      # 原生 SQL 迁移（up/down）
 backend/tests/           # 单元与集成测试
 frontend/                # React + TypeScript + Vite
