@@ -58,7 +58,7 @@ processing_started_at, processing_deadline_at, created_at, completed_at,
 4. 课程无活动文档或检索无候选时直接返回可读资料不足；否则由模型按系统提示决定是否拒答。
 5. 生成结束后以同一请求 ID 幂等保存最终 assistant、引用和检索 trace；不新增 Worker 生成任务。
 
-幂等状态扩展、处理中重放和上传指纹见 F00；本规格依赖其 `REPLAY_PENDING`/`REPLAY_TERMINAL` 语义，但当前 T02 只实现同步课程创建，消息与上传幂等随 T08/T05 扩展。
+幂等状态扩展、处理中重放和上传指纹见 F00；本规格依赖其 `REPLAY_PENDING`/`REPLAY_TERMINAL` 语义。T05 已实现文档上传的 `REPLAY_PENDING`、待处理快照、TTL 接管与 `REPLAY_TERMINAL`；消息幂等仍随 T08 按同一语义通过追加迁移扩展。
 
 会话 CRUD 按 F00 权限和分页；归档会话只读，继续提问需新建会话。标题由首问确定性截取，不阻塞回答。
 

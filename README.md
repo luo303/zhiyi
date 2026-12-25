@@ -4,7 +4,7 @@
 
 知忆以高校学生自己上传的课程资料为事实边界，将分散的课件、大纲、实验指导、习题和笔记统一解析与索引，提供带可验证引用的课程问答，并把学习偏好、疑问和复习反馈沉淀为可查看、可纠正、可遗忘的长期记忆。
 
-> **当前状态：T00–T04 已合并并验证；T05 文档上传后端已在 `feature/f05-document-upload` 功能分支实现并通过受控测试（待 PR 合并），文档解析/切分/索引与真实模型调用为 `NOT_RUN`。** 已提供 FastAPI、共享契约、独立 PG/ES/MinIO、迁移、会话认证、个人课程与学习设置 API、PostgreSQL 持久任务/Outbox/租约 Worker、BYOK 模型配置加密、SSRF 受限出口、模型适配器与无成本模型桩，以及课程文档流式上传、不可变原文对象、版本生命周期、固定版本原文短期下载与清理任务。前端页面、解析/检索/问答、长期记忆与复习尚未实现。
+> **当前状态：T00–T05 已合并并验证；T05 review 修复在 `fix/f05-review-fixes` 功能分支实现并通过受控测试（待 PR 合并），文档解析/切分/索引与真实模型调用为 `NOT_RUN`。** 已提供 FastAPI、共享契约、独立 PG/ES/MinIO、迁移、会话认证、个人课程与学习设置 API、PostgreSQL 持久任务/Outbox/租约 Worker、BYOK 模型配置加密、SSRF 受限出口、模型适配器与无成本模型桩，以及课程文档流式上传、不可变原文对象、版本生命周期、固定版本原文短期下载与清理任务。前端页面、解析/检索/问答、长期记忆与复习尚未实现。
 
 ## 设计目标
 
@@ -142,7 +142,7 @@ docker compose -p zhiyi-dev \
 
 ### 认证与课程 API
 
-执行迁移至 `0002_idempotency_records` 后，通过 [OpenAPI 契约](contracts/openapi.json) 查看请求和响应字段。业务路径统一以 `/api/v1` 开头，认证与课程接口的 JSON 请求体上限为 32 KiB。
+执行迁移至当前 head（`0006_document_integrity`）后，通过 [OpenAPI 契约](contracts/openapi.json) 查看请求和响应字段。业务路径统一以 `/api/v1` 开头，认证与课程接口的 JSON 请求体上限为 32 KiB。
 
 1. 在 `AUTH_ORIGINS` 中配置允许的完整来源，生产环境仅接受 HTTPS。写请求需携带允许的 Origin，缺失时校验 Referer。前端开发使用同源代理。
 2. 向 `POST /auth/register` 或 `POST /auth/login` 提交邮箱和 12–128 个字符的密码。客户端需保留两个 HttpOnly Cookie。会话默认 7 天，使用 `SESSION_DAYS` 调整。
@@ -153,9 +153,9 @@ docker compose -p zhiyi-dev \
 
 注册和登录共享进程内限流，多进程部署前需要统一限流。密码使用已锁定的 `argon2-cffi` 实现 Argon2id，避免自行实现密码哈希。邮箱使用 `email-validator` 进行语法和 IDNA 校验，替代手写正则，不执行 DNS 查询。
 
-### 持久任务与 Worker（T03，功能分支）
+### 持久任务与 Worker（T03）
 
-迁移 `0003_job_outbox` 新增 `job_tasks` 与只允许插入、不可更新/删除的 `outbox_events`。任务唯一键为 `(task_type, aggregate_id, idempotency_key)`；业务写入、任务和 Outbox 事件必须在调用方同一个 PostgreSQL 事务内提交。当前仅内置无外部副作用的 `noop` Worker 测试 handler，不含文档解析、记忆或复习业务 handler。
+迁移 `0003_job_outbox` 新增 `job_tasks` 与只允许插入、不可更新/删除的 `outbox_events`。任务唯一键为 `(task_type, aggregate_id, idempotency_key)`；业务写入、任务和 Outbox 事件必须在调用方同一个 PostgreSQL 事务内提交。当前固定注册表包含 `noop` 测试 handler、T05 的 `cleanup_document` 幂等清理 handler 与 `ingest_document` 占位延迟 handler（校验 payload 后归还租约并延后 60 秒，保持 `PENDING` 且不消耗尝试次数；解析能力仍为 `NOT_RUN`），不含记忆或复习业务 handler。
 
 ```bash
 # 仓库根目录启动独立 Worker（backend 需加入模块搜索路径；Ctrl+C 优雅停止）。
@@ -176,7 +176,7 @@ ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest \
 
 Worker 通过短事务 `FOR UPDATE SKIP LOCKED` 领取，默认租约 60 秒、心跳 20 秒、最多 5 次尝试，退避为 `min(300, 2 ** (attempts - 1)) + random(0, 5)` 秒，均可在 `.env` 中用 `JOB_*`、`WORKER_POLL_SECONDS` 调整。`commit_if_owner` 在同一事务内条件消费 `(task_id, lease_token, attempts)` 并校验 Outbox generation；租约过期、被接管或任务取消后旧 Worker 无法提交业务结果。超过最大尝试次数的过期租约由恢复标记为 `DEAD_LETTER`（`LEASE_EXHAUSTED`）。任务 payload 在入队和模型校验处拒绝敏感键、动态 import/handler 字段和超限内容；固定注册表拒绝未注册 task type，不从 payload 导入代码。此步骤不改变公开 HTTP API 或 OpenAPI 契约。
 
-### Embedding 与 BYOK 模型接入（T04，功能分支）
+### Embedding 与 BYOK 模型接入（T04）
 
 迁移 `0004_model_profiles` 新增用户级 `model_profiles` 与分离的 `model_credentials`（密文与凭据不随普通查询加载）；课程通过复合外键绑定本人未删除的 `chat` 配置。密钥由 `MODEL_CREDENTIAL_MASTER_KEY` 派生 KEK，使用 AES-256-GCM 信封加密（每条凭据随机 DEK/nonce，AAD 绑定 owner/profile/purpose/key_version），接口响应、日志和错误不返回密钥。出站客户端只允许 HTTPS、解析并固定全部已校验 IP、拒绝重定向/私网/元数据/超限响应，并设置连接/读取/总超时与每用户并发/速率限制；开发私网端点仅在 `ALLOW_PRIVATE_MODEL_ENDPOINTS=true` 时开放。
 
@@ -205,13 +205,13 @@ ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest \
 
 已验证（2026-12-25）：全量 `ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest -q` 为 `369 passed`；`scripts/check_contracts.py` 通过；`scripts/probe_embedding.py` 默认输出 `NOT_RUN`。真实模型能力、真实流式/结构化能力与预算消耗仍为 `NOT_RUN`；测试探测只声明文本连接成功，不推断流式或结构化能力。
 
-### 文档上传、不可变原文与版本生命周期（T05，功能分支）
+### 文档上传、不可变原文与版本生命周期（T05）
 
-迁移 `0005_documents` 新增 `documents`、`document_versions`、`document_version_events`，通过课程/文档复合外键与触发器约束 owner/course 一致、`current_version_id` 只能指向本文档 `ACTIVE` 版本，并用部分唯一索引保证同一文档最多一个未终结版本（`UPLOADING/QUEUED/PARSING/CHUNKING/EMBEDDING/INDEXING/READY`）。文档版本状态机与上传校验位于纯领域模块，真实文件签名检查覆盖 PDF `%PDF-` 与加密标记、DOCX/PPTX ZIP 必需部件/加密/压缩炸弹以及 Markdown UTF-8/非空约束；上传以受限分块流式写入受控暂存目录并计算 SHA-256/字节数，临时文件在成功和失败路径均清理。
+迁移 `0005_documents` 新增 `documents`、`document_versions`、`document_version_events`，通过课程/文档复合外键与触发器约束 owner/course 一致、`current_version_id` 只能指向本文档 `ACTIVE` 版本，并用部分唯一索引保证同一文档最多一个未终结版本（`UPLOADING/QUEUED/PARSING/CHUNKING/EMBEDDING/INDEXING/READY`）。迁移 `0006_document_integrity` 为 `document_versions` 增加状态守卫触发器（阻止把仍被 `current_version_id` 引用的版本从 `ACTIVE` 直接改为其他状态），并为上传幂等记录增加 `attempt_token` 与待处理结果快照。文档版本状态机与上传校验位于纯领域模块，真实文件签名检查覆盖 PDF `%PDF-` 与加密标记、DOCX/PPTX ZIP 必需部件/加密/压缩炸弹以及 Markdown UTF-8/非空约束；上传以受限分块流式写入受控暂存目录并计算 SHA-256/字节数，临时文件在成功和失败路径均清理。
 
-`POST /api/v1/courses/{course_id}/documents` 接收 multipart `files` 1–20 个与可选 `replace_document_id`，要求 `Idempotency-Key`，返回 202 与逐文件结果；单请求多文件是本地对 F05 初稿“单文件”与全局“单批最多 20 个”歧义的明确裁决（超 20 个返回 `TOO_MANY_FILES`）。原文件名只用于展示，对象键固定为 `users/{owner}/courses/{course}/documents/{document}/versions/{version}/source.{ext}`；MinIO 写入后核对大小与 SHA-256 元数据。非法文件、超限、加密、伪造格式均在任何对象/数据库写入前拒绝；对象写入失败清理已写对象，DB 提交失败登记 `cleanup_document` 孤儿清理任务并返回 503。同课程相同文件名/哈希/类型复用已有未删除版本并返回 `duplicate=true`；替换保留旧 ACTIVE 版本并递增 `version_no`/`publication_generation`，存在未终结版本时返回 `VERSION_CONFLICT`。同 key 相同请求重放原响应，同 key 不同请求返回 409 `IDEMPOTENCY_CONFLICT`。
+`POST /api/v1/courses/{course_id}/documents` 接收 multipart `files` 1–20 个与可选 `replace_document_id`，要求 `Idempotency-Key`，返回 202 与逐文件结果；单请求多文件是本地对 F05 初稿“单文件”与全局“单批最多 20 个”歧义的明确裁决（超 20 个返回 `TOO_MANY_FILES`）。原文件名只用于展示，对象键固定为 `users/{owner}/courses/{course}/documents/{document}/versions/{version}/source.{ext}`；MinIO 写入后核对大小与 SHA-256 元数据。非法文件、超限、加密、伪造格式均在任何对象/数据库写入前拒绝；对象写入或持久化失败时尽力删除已写对象并记录安全清理日志，删除失败或 DB 事务失败后的对象登记 `cleanup_document` 孤儿清理任务后返回 503。重复内容按同课程未删除文档的 SHA-256 与 parser/chunking/embedding profile 判定（忽略文件名和扩展名别名），同批次内相同内容也去重并指向首个计划，返回 `duplicate=true` 且不写对象/新任务；替换保留旧 ACTIVE 版本并递增 `version_no`/`publication_generation`（从 1 开始），存在未终结版本时返回 `VERSION_CONFLICT`。上传预留事务内提交 pending 幂等快照：处理中相同请求返回 `REPLAY_PENDING` 202 原结果快照，完成后返回原结果；同 key 不同请求返回 409 `IDEMPOTENCY_CONFLICT`；`PENDING` 快照超过 `IDEMPOTENCY_PENDING_TTL_SECONDS`（默认 300 秒）或旧版无快照记录可由同 key 同请求接管，旧尝试不能完成或释放新预留。
 
-读取接口包括课程文档游标分页、文档详情（当前/最近版本）、版本历史分页、`POST /documents/{id}/retry` 幂等重试失败版本，以及 `GET /documents/{id}/content?version_id=` 返回短期 MinIO 预签名下载链接（`Cache-Control: no-store`、`attachment` 安全文件名、仅 ACTIVE/历史归档版本可用）。`DELETE /documents/{id}?confirm=true` 需 `If-Match` 版本号，先软删除并撤销活动资格、归档版本、取消待处理 ingestion 任务，再登记可重试清理任务；`cleanup_document` Worker handler 幂等删除对象并容忍对象已缺失。真实文档解析、切分、Embedding、ES 索引与发布（F06 后续任务）仍为 `NOT_RUN`，上传成功的版本保持 `QUEUED`，不宣称可检索。`python-multipart==0.0.37` 仅用于 multipart 解析并已锁入 `requirements/base.txt`。
+读取接口包括课程文档游标分页、文档详情（当前/最近版本）、版本历史分页、`POST /documents/{id}/retry` 幂等重试失败版本，以及 `GET /documents/{id}/content?version_id=` 返回短期 MinIO 预签名下载链接（`Cache-Control: no-store`、`attachment` 安全文件名、仅 ACTIVE/历史归档版本可用）。文档上下文接口仅接受 `ACTIVE/RETIRING/ARCHIVED` 版本，显式请求未发布版本返回 409 `DOCUMENT_NOT_ACTIVE`。`DELETE /documents/{id}?confirm=true` 需 `If-Match` 版本号，先软删除并撤销活动资格、清空当前版本指针、归档版本、取消待处理 ingestion 任务，再登记可重试清理任务；`cleanup_document` Worker handler 幂等删除对象并容忍对象已缺失，`ingest_document` 占位 handler 在归属校验通过后把任务归还租约并延后 60 秒（保持 `PENDING`、不消耗尝试次数），非法 payload 永久失败 `INGEST_PAYLOAD_INVALID`。真实文档解析、切分、Embedding、ES 索引与发布（F06 后续任务）仍为 `NOT_RUN`，上传成功的版本保持 `QUEUED`，不宣称可检索。`python-multipart==0.0.37` 仅用于 multipart 解析并已锁入 `requirements/base.txt`。
 
 ```bash
 # T05 单元与契约测试（不访问基础设施）。
@@ -225,10 +225,12 @@ ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest \
 ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest \
   backend/tests/integration/test_document_upload.py \
   backend/tests/integration/test_document_versions.py \
-  backend/tests/integration/test_document_delete.py -q
+  backend/tests/integration/test_document_delete.py \
+  backend/tests/integration/test_document_idempotency_pending.py \
+  backend/tests/integration/test_document_ingest_defer.py -q
 ```
 
-已验证（2026-12-25）：全量 `ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest -q` 为 `450 passed`；`scripts/check_contracts.py` 通过；T05 覆盖四格式/20 文件批量/21 文件拒绝、大小边界、MinIO 与 DB 失败补偿及孤儿清理 Worker、幂等重放与冲突、替换单未终结约束、失败重试、删除软删/任务取消/清理重试、预签名固定版本下载、跨用户与归档课程拒绝，且响应与 OpenAPI 不泄露对象键、失败明细或租约信息。解析库、真实课件解析、ES 索引与真实模型调用仍为 `NOT_RUN`。
+已验证（2026-12-25，review 修复，Linux `.venv/bin/python`）：全量 `ZHIYI_INTEGRATION=1 .venv/bin/python -m pytest -q` 为 `464 passed`；`scripts/check_contracts.py` 通过；T05 覆盖四格式/20 文件批量/21 文件拒绝、大小边界、MinIO 与 DB 失败补偿及孤儿清理 Worker、幂等重放/待处理快照/过期接管与冲突、同批与跨文件去重、替换单未终结约束、失败重试、删除软删/任务取消/清理重试、预签名固定版本下载、显式未发布版本拒绝、版本状态守卫触发器、`ingest_document` 占位延迟与非法 payload、跨用户与归档课程拒绝，且响应与 OpenAPI 不泄露对象键、失败明细或租约信息。解析库、真实课件解析、ES 索引与真实模型调用仍为 `NOT_RUN`。
 
 ### 测试与依赖锁定
 
@@ -256,7 +258,7 @@ uv pip compile --python .venv/bin/python --universal --generate-hashes \
 
 计划分别提供基础设施 Compose 与完整部署 Compose，复用相同锁定基础设施镜像；部署时构建项目自身镜像，不拉取其他版本基础设施镜像。
 
-后续任务按[团队实施计划](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)推进，T04 已合并，T05 文档上传已在 `feature/f05-document-upload` 分支实现待合并，下一步为 F06 文档解析、切分与索引发布。每个阶段按对应 Spec、测试和文档验收。
+后续任务按[团队实施计划](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)推进，T05 已合并，review 修复在 `fix/f05-review-fixes` 分支通过测试待合并，下一步为 F06 文档解析、切分与索引发布。每个阶段按对应 Spec、测试和文档验收。
 
 ## 评测承诺
 
@@ -282,7 +284,7 @@ git switch -c feature/<short-name>
 git push -u origin feature/<short-name>
 ```
 
-随后由开发者本人在 GitHub 创建 PR，经远程分支保护和检查后合并到 `main`。当前已配置 `origin` 和远程 `main`；T00–T02 均已在独立功能分支开发并合并。
+随后由开发者本人在 GitHub 创建 PR，经远程分支保护和检查后合并到 `main`。当前已配置 `origin` 和远程 `main`；T00–T05 均已在独立功能分支开发并合并。
 
 本仓库提供 `.githooks/pre-push`，阻止直接推送 `main`。克隆后执行以下命令启用：
 
@@ -310,4 +312,4 @@ git config core.hooksPath .githooks
 - 生成模型采用用户 BYOK，前端配置页填写兼容接口、模型名和密钥；后端加密保存且不回显，浏览器不直接调用模型。T04 已实现配置 API、加密存储、撤销检查与 OpenAI-compatible 适配器；真实接口能力为 `NOT_RUN`。
 - 当前首期范围为个人私有课程、无教师端、无 OCR，支持 DOCX/PPTX/PDF/Markdown。
 - 通用知识辅助默认关闭，开启后与课程引用回答明确分区；课程事实、复习卡仍只能来自课程资料。
-- F00–F14 功能技术与文件级实施计划已于 2026-12-23 审核通过；T00–T04 已通过测试并合并，T05 文档上传后端已在功能分支通过测试（待 PR 合并），真实模型调用为 `NOT_RUN`。当前不提供文档解析/索引、检索、问答、记忆或复习功能。
+- F00–F14 功能技术与文件级实施计划已于 2026-12-23 审核通过；T00–T05 已通过测试并合并，T05 review 修复在 `fix/f05-review-fixes` 分支通过测试（待 PR 合并），真实模型调用为 `NOT_RUN`。当前不提供文档解析/索引、检索、问答、记忆或复习功能。

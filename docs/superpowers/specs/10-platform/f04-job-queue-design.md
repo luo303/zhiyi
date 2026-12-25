@@ -1,6 +1,6 @@
 # F04 PostgreSQL 持久任务与恢复技术方案
 
-- 状态：T03 已在 `feature/f04-job-queue` 功能分支实现并完成本地 PostgreSQL 集成验证（2026-12-25）；待开发者创建 PR 合并
+- 状态：T03 已合并 `main`（2026-12-25）；T05 已扩展注册 `cleanup_document` 与 `ingest_document` 占位 handler
 - 日期：2026-12-23
 - 前置：F00/F01
 - 责任：平台/Worker 负责人
@@ -128,5 +128,5 @@ handler 按“步骤 + 稳定内容键”幂等：
 - `heartbeat` 以 `(id, lease_token, attempts, status='LEASED', lease_expires_at > now)` 原子续租；`commit_if_owner` 先以 `(id, lease_token, attempts)` 和可选 Outbox generation 条件消费租约并置 `SUCCEEDED`，再在同一事务调用 `apply(tx)`，失败由事务整体回滚。旧 Worker 提交返回 false 且不调用 `apply`。
 - 失败分类：`JobPermanentError` → `FAILED`；`JobRetryableError` → `RETRY_WAIT`，达到最大尝试次数转 `DEAD_LETTER`；`JobCancelledError`/`cancel` → `CANCELLED`；未注册任务类型为永久 `FAILED`（`UNREGISTERED_TASK_TYPE`）；未知异常只记固定 `HANDLER_ERROR`，不保存异常文本、payload 或密钥。`last_error_detail` 当前不写入。
 - `recover(now)` 仅将租约过期且已达最大尝试次数的任务标为 `DEAD_LETTER`/`LEASE_EXHAUSTED`；其余过期租约保留给 `claim_next` 接管。优雅停止在任务开始前释放租约并归还尝试次数，正在执行的短 handler 完成后再退出。
-- 固定注册表 `HANDLERS` 目前只注册无副作用的 `noop` 测试 handler；payload 校验拒绝敏感键（password/secret/token/api_key 等）、动态 import/handler 字段、非对象、超 16 KiB、单字符串超 4096 字符或超过 64 个键的内容。文档/记忆/复习等业务 handler 与 ES/MinIO 一致性修复仍由后续任务实现（`NOT_RUN`）。
+- 固定注册表 `HANDLERS` 目前注册无副作用的 `noop` 测试 handler、T05 的 `cleanup_document` 幂等清理 handler 与 `ingest_document` 占位 handler（校验 payload 归属/版本/generation 后归还租约并延后 60 秒，保持 `PENDING` 且不消耗尝试次数，非法 payload 永久失败 `INGEST_PAYLOAD_INVALID`，待 F06 替换为真实解析 handler）；payload 校验拒绝敏感键（password/secret/token/api_key 等）、动态 import/handler 字段、非对象、超 16 KiB、单字符串超 4096 字符或超过 64 个键的内容。记忆/复习等业务 handler 与 ES/MinIO 一致性修复仍由后续任务实现（`NOT_RUN`）。
 - 已验证（2026-12-25）：全量测试 `ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest -q` 结果为 `138 passed`，包含 T03 单元/契约/PostgreSQL 集成测试及真实 PG/ES/MinIO 能力探测；公开 OpenAPI 冻结契约无变化。完整部署、前端、文档解析/记忆/复习业务 handler 与真实模型调用仍为 `NOT_RUN`。

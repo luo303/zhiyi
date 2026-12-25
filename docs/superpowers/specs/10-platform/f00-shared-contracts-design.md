@@ -1,6 +1,6 @@
 # F00 共享工程与 API 契约设计
 
-- 状态：T00 已验证并合并，T02 已合并；当前通用幂等仅覆盖同步 `COURSE_CREATE`，消息/上传幂等随 T08/T05 扩展
+- 状态：T00 已验证并合并，T02 已合并；T05 已合并并通过追加迁移扩展文档上传幂等（`attempt_token`、待处理结果快照与 TTL 接管），消息幂等仍随 T08 扩展
 - 日期：2026-12-23
 - 前置：[团队交付设计](../00-overview/team-delivery-design.md)、[总体设计](../00-overview/system-design.md)
 - 所有者：平台/架构负责人；所有功能共同遵守
@@ -107,7 +107,7 @@ PAYLOAD_TOO_LARGE, INTERNAL_ERROR
 - 幂等判断明确区分：`NEW`、`REPLAY_PENDING`、`REPLAY_TERMINAL`、`REQUEST_HASH_CONFLICT`。同 key 同请求未完成时返回原聚合 ID 和状态（消息返回 202，终态结果由聚合状态或结果引用给出）；已完成/已终结返回原结果；同 key 不同请求返回 `IDEMPOTENCY_CONFLICT`。不能更换用户/课程后复用。
 - 第一次请求未完成时不执行第二次外部模型调用；消息的 SSE 行为见 F08。处理中的重复请求不重新生成，终态失败也可按原结果重放。
 - 请求指纹由 operation 定义：JSON 接口使用规范化请求体 SHA-256；上传接口至少包含课程、替换目标、文件 SHA-256 和声明类型，不能直接套用 JSON 请求体哈希。
-- 当前 T02 只实现同步课程创建：`begin`/`complete` 共用业务事务，处理中记录不会持久暴露；`REPLAY_PENDING`、终态失败重放和上传指纹按 T08/T05 扩展，扩展通过追加迁移完成，不重写 0002。
+- 当前 T02 课程创建使用同步 `begin`/`complete` 共用业务事务；T05 通过追加迁移 `0006_document_integrity` 扩展文档上传幂等：`idempotency_records` 增加 `attempt_token` 并允许 `PENDING` 保存结果快照，`REPLAY_PENDING` 返回原计划聚合 ID/状态快照，超过 `IDEMPOTENCY_PENDING_TTL_SECONDS` 或旧版无快照记录可由同 key 同请求接管，旧尝试不能完成或释放新预留；消息的 `REPLAY_PENDING`/终态失败重放按 T08 扩展，扩展继续通过追加迁移完成，不重写 0002。
 - 更新型资源携带 `version` 或 `If-Match`，不一致返回 `RESOURCE_VERSION_CONFLICT`。服务端行锁不能由前端控制。
 - 外部副作用不能依赖“事务回滚也回滚模型/ES/MinIO”的错误假设；采用先记录、可恢复任务与补偿。
 
