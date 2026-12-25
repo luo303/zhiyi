@@ -1,0 +1,374 @@
+import json
+import uuid
+
+MARKDOWN = (
+    "# 等价类划分\n"
+    "等价类划分是一种黑盒测试方法。它把输入域划分为若干等价类，并从每个等价类中选取代表性数据。\n\n"
+    "# 边界值测试\n"
+    "边界值测试关注输入域的边界，是等价类划分的补充。\n"
+)
+QUESTION = "等价类划分是什么？"
+SECRET_KEY = "sk-test-secret-value"
+
+
+def _register(client, prefix: str):
+    email = f"{prefix}-{uuid.uuid4().hex[:8]}@example.com"
+    response = client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "password": "test-password-123"},
+    )
+    assert response.status_code == 201, response.text
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def _create_course(client, headers, title: str = "软件测试") -> dict:
+    response = client.post(
+        "/api/v1/courses",
+        headers=headers,
+        json={"title": title, "description": "MVP integration test"},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _upload_markdown(
+    client, headers, course_id: int, filename: str = "软件测试.md", content: str = MARKDOWN
+):
+    return client.post(
+        f"/api/v1/courses/{course_id}/documents",
+        headers=headers,
+        files={"file": (filename, content.encode("utf-8"), "text/markdown")},
+    )
+
+
+def _configure_model(client, headers, key: str = SECRET_KEY):
+    response = client.put(
+        "/api/v1/model-settings",
+        headers=headers,
+        json={
+            "base_url": "https://example.com/v1",
+            "model": "fake-chat",
+            "api_key": key,
+        },
+    )
+    assert response.status_code == 200, response.text
+    return response
+
+
+def _sse_events(text: str) -> list[tuple[str, dict]]:
+    events: list[tuple[str, dict]] = []
+    for block in text.split("\n\n"):
+        if not block.strip():
+            continue
+        event = "message"
+        data_lines: list[str] = []
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                event = line[6:].strip()
+            elif line.startswith("data:"):
+                data_lines.append(line[5:].strip())
+        if data_lines:
+            events.append((event, json.loads("\n".join(data_lines))))
+    return events
+
+
+def _create_conversation(client, headers, course_id: int) -> dict:
+    response = client.post(
+        f"/api/v1/courses/{course_id}/conversations",
+        headers=headers,
+        json={},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_mvp_flow_with_hybrid_chat_and_citations(client, fake_models) -> None:
+    headers = _register(client, "flow")
+    course = _create_course(client, headers)
+    upload = _upload_markdown(client, headers, course["id"])
+    assert upload.status_code == 202, upload.text
+
+    documents = client.get(
+        f"/api/v1/courses/{course['id']}/documents", headers=headers
+    ).json()
+    assert len(documents) == 1
+    assert documents[0]["status"] == "ready", documents[0]
+    assert documents[0]["chunk_count"] >= 2
+
+    saved = _configure_model(client, headers)
+    assert SECRET_KEY not in saved.text
+    model_view = client.get("/api/v1/model-settings", headers=headers)
+    assert model_view.status_code == 200
+    assert model_view.json()["has_api_key"] is True
+    assert SECRET_KEY not in model_view.text
+
+    conversation = _create_conversation(client, headers, course["id"])
+    response = client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=headers,
+        json={"content": QUESTION},
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert SECRET_KEY not in response.text
+    events = _sse_events(response.text)
+    answer = "".join(data["delta"] for event, data in events if event == "token")
+    citations = next(data["citations"] for event, data in events if event == "citations")
+    assert "[1]" in answer
+    assert citations
+    assert citations[0]["document_title"] == "软件测试.md"
+    assert citations[0]["locator"].startswith("章节：")
+    assert citations[0]["chunk_id"] > 0
+    assert any(event == "done" for event, _ in events)
+
+    assert len(fake_models) == 1
+    call = fake_models[0]
+    assert call["api_key"] == SECRET_KEY
+    assert call["base_url"] == "https://example.com/v1"
+    assert call["model"] == "fake-chat"
+    assert call["max_tokens"] > 0
+    assert call["messages"][0]["role"] == "system"
+    assert "等价类划分" in call["messages"][0]["content"]
+    assert call["messages"][-1] == {"role": "user", "content": QUESTION}
+
+    detail = client.get(
+        f"/api/v1/conversations/{conversation['id']}", headers=headers
+    ).json()
+    assert [message["role"] for message in detail["messages"]] == ["user", "assistant"]
+    assert detail["messages"][1]["citations"] == citations
+    assert detail["title"] == QUESTION
+
+    second_question = "边界值测试关注什么？"
+    second = client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=headers,
+        json={"content": second_question},
+    )
+    assert second.status_code == 200, second.text
+    second_events = _sse_events(second.text)
+    assert any(event == "done" for event, _ in second_events)
+    assert len(fake_models) == 2
+    history = fake_models[1]["messages"]
+    assert [message["role"] for message in history] == [
+        "system",
+        "user",
+        "assistant",
+        "user",
+    ]
+    assert history[1]["content"] == QUESTION
+    assert history[3]["content"] == second_question
+
+    conversation_list = client.get(
+        f"/api/v1/courses/{course['id']}/conversations", headers=headers
+    ).json()
+    assert len(conversation_list) == 1
+    assert conversation_list[0]["title"] == QUESTION
+
+
+def test_chat_without_ready_documents_uses_fallback_without_llm(client, fake_models) -> None:
+    headers = _register(client, "fallback")
+    course = _create_course(client, headers)
+    _configure_model(client, headers)
+    conversation = _create_conversation(client, headers, course["id"])
+    response = client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=headers,
+        json={"content": "课程里讲了什么？"},
+    )
+    assert response.status_code == 200, response.text
+    events = _sse_events(response.text)
+    answer = "".join(data["delta"] for event, data in events if event == "token")
+    assert "还没有已完成解析的文档" in answer
+    assert fake_models == []
+    assert next(data["citations"] for event, data in events if event == "citations") == []
+    detail = client.get(
+        f"/api/v1/conversations/{conversation['id']}", headers=headers
+    ).json()
+    assert [message["role"] for message in detail["messages"]] == ["user", "assistant"]
+    assert detail["messages"][1]["citations"] == []
+
+
+def test_chat_requires_user_model_configuration(client) -> None:
+    headers = _register(client, "no-model")
+    course = _create_course(client, headers)
+    conversation = _create_conversation(client, headers, course["id"])
+    response = client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        headers=headers,
+        json={"content": QUESTION},
+    )
+    assert response.status_code == 409
+    assert "配置对话模型" in response.text
+    detail = client.get(
+        f"/api/v1/conversations/{conversation['id']}", headers=headers
+    ).json()
+    assert detail["messages"] == []
+
+
+def test_multiple_conversations_per_course_are_isolated(client, fake_models) -> None:
+    headers = _register(client, "multi")
+    course = _create_course(client, headers)
+    _configure_model(client, headers)
+    first = _create_conversation(client, headers, course["id"])
+    second = _create_conversation(client, headers, course["id"])
+    for conversation_id, content in (
+        (first["id"], "第一会话的问题"),
+        (second["id"], "第二会话的问题"),
+    ):
+        response = client.post(
+            f"/api/v1/conversations/{conversation_id}/messages",
+            headers=headers,
+            json={"content": content},
+        )
+        assert response.status_code == 200, response.text
+    assert fake_models == []
+    first_detail = client.get(
+        f"/api/v1/conversations/{first['id']}", headers=headers
+    ).json()
+    second_detail = client.get(
+        f"/api/v1/conversations/{second['id']}", headers=headers
+    ).json()
+    assert [message["content"] for message in first_detail["messages"] if message["role"] == "user"] == [
+        "第一会话的问题"
+    ]
+    assert [message["content"] for message in second_detail["messages"] if message["role"] == "user"] == [
+        "第二会话的问题"
+    ]
+    assert first_detail["title"] == "第一会话的问题"
+    assert second_detail["title"] == "第二会话的问题"
+    conversations = client.get(
+        f"/api/v1/courses/{course['id']}/conversations", headers=headers
+    ).json()
+    assert {conversation["id"] for conversation in conversations} == {first["id"], second["id"]}
+
+
+def test_resources_are_isolated_between_users(client, fake_models) -> None:
+    owner = _register(client, "owner")
+    stranger = _register(client, "stranger")
+    course = _create_course(client, owner)
+    upload = _upload_markdown(client, owner, course["id"])
+    assert upload.status_code == 202, upload.text
+    document = client.get(
+        f"/api/v1/courses/{course['id']}/documents", headers=owner
+    ).json()[0]
+    owner_conversation = _create_conversation(client, owner, course["id"])
+    _configure_model(client, owner)
+
+    assert client.get(f"/api/v1/courses/{course['id']}", headers=stranger).status_code == 404
+    assert (
+        client.get(f"/api/v1/courses/{course['id']}/documents", headers=stranger).status_code
+        == 404
+    )
+    assert _upload_markdown(client, stranger, course["id"]).status_code == 404
+    assert (
+        client.post(
+            f"/api/v1/courses/{course['id']}/conversations",
+            headers=stranger,
+            json={},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.get(
+            f"/api/v1/conversations/{owner_conversation['id']}", headers=stranger
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/v1/conversations/{owner_conversation['id']}/messages",
+            headers=stranger,
+            json={"content": QUESTION},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/v1/documents/{document['id']}/retry", headers=stranger
+        ).status_code
+        == 404
+    )
+    stranger_settings = client.get("/api/v1/model-settings", headers=stranger)
+    assert stranger_settings.status_code == 200
+    assert stranger_settings.json()["configured"] is False
+
+
+def test_failed_ingestion_can_be_retried(client, monkeypatch) -> None:
+    from app.clients import embedding as embedding_client
+    from app.clients.embedding import EmbeddingError
+
+    attempts: list[int] = []
+
+    def flaky_embed_texts(texts):
+        attempts.append(len(texts))
+        if len(attempts) == 1:
+            raise EmbeddingError("Embedding 测试失败")
+        return [[0.01] * 1024 for _ in texts]
+
+    monkeypatch.setattr(embedding_client, "embed_texts", flaky_embed_texts)
+    headers = _register(client, "retry")
+    course = _create_course(client, headers)
+    assert _upload_markdown(client, headers, course["id"]).status_code == 202
+    documents = client.get(
+        f"/api/v1/courses/{course['id']}/documents", headers=headers
+    ).json()
+    assert documents[0]["status"] == "failed"
+    assert "Embedding 测试失败" in documents[0]["error"]
+
+    retry = client.post(
+        f"/api/v1/documents/{documents[0]['id']}/retry", headers=headers
+    )
+    assert retry.status_code == 202, retry.text
+    documents = client.get(
+        f"/api/v1/courses/{course['id']}/documents", headers=headers
+    ).json()
+    assert documents[0]["status"] == "ready", documents[0]
+    assert documents[0]["chunk_count"] >= 2
+    assert len(attempts) == 2
+
+
+def test_model_settings_never_echo_key_and_can_be_cleared(client) -> None:
+    headers = _register(client, "byok")
+    initial = client.get("/api/v1/model-settings", headers=headers)
+    assert initial.status_code == 200
+    assert initial.json()["configured"] is False
+
+    first = client.put(
+        "/api/v1/model-settings",
+        headers=headers,
+        json={
+            "base_url": "https://example.com/v1",
+            "model": "fake-chat",
+            "api_key": SECRET_KEY,
+        },
+    )
+    assert first.status_code == 200, first.text
+    assert SECRET_KEY not in first.text
+    assert first.json()["has_api_key"] is True
+
+    updated = client.put(
+        "/api/v1/model-settings",
+        headers=headers,
+        json={"base_url": "https://example.com/v2", "model": "fake-chat-2"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["has_api_key"] is True
+    assert updated.json()["model"] == "fake-chat-2"
+    assert SECRET_KEY not in updated.text
+
+    invalid = client.put(
+        "/api/v1/model-settings",
+        headers=headers,
+        json={
+            "base_url": "https://example.com/v1/responses",
+            "model": "fake-chat",
+            "api_key": SECRET_KEY,
+        },
+    )
+    assert invalid.status_code == 422
+
+    deleted = client.delete("/api/v1/model-settings", headers=headers)
+    assert deleted.status_code == 204
+    after = client.get("/api/v1/model-settings", headers=headers)
+    assert after.status_code == 200
+    assert after.json()["configured"] is False
