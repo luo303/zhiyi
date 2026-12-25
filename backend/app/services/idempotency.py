@@ -12,6 +12,7 @@ from app.core.errors import ApiError
 
 class Operation(StrEnum):
     COURSE_CREATE = "COURSE_CREATE"
+    DOCUMENT_MUTATION = "DOCUMENT_MUTATION"
 
 
 @dataclass(frozen=True)

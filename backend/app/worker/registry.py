@@ -7,6 +7,7 @@ from typing import Any
 from app.adapters.models.base import EmbeddingProvider, GenerationProvider
 from app.services.jobs import Handler
 from app.worker.handlers import noop_handler
+from app.worker.handlers.cleanup_document import cleanup_document_handler
 
 
 class UnregisteredTaskError(LookupError):
@@ -17,7 +18,10 @@ class UnregisteredModelProtocolError(LookupError):
     """Raised when a model protocol name is not explicitly bound in the registry."""
 
 
-HANDLERS: dict[str, Handler] = {"noop": noop_handler}
+HANDLERS: dict[str, Handler] = {
+    "noop": noop_handler,
+    "cleanup_document": cleanup_document_handler,
+}
 
 
 @dataclass(frozen=True)

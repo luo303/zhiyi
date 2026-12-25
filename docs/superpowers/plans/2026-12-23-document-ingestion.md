@@ -68,23 +68,23 @@ scripts/{verify_courseware,probe_courseware}.py
 - Consumes: T02/T03/T04 的课程权限、幂等、Outbox、MinIO adapter。
 - Produces: `DocumentService.upload(owner: AuthenticatedUser, course_id: UUID, upload: UploadFile, replace_document_id: UUID | None, idempotency_key: str) -> DocumentUploadResult`；`get_document_context(user_id: UUID, document_id: UUID, version_id: UUID | None = None) -> DocumentContext`；`DocumentVersionState`；`retry_document(...)`；`delete_document(...)`。
 
-- [ ] **Step 1: 写上传签名、大小与状态机失败测试**
+- [x] **Step 1: 写上传签名、大小与状态机失败测试**
 
 合成合法四格式最小文件与伪造扩展/MIME、空文件、非 UTF8 Markdown、坏 ZIP、缺 Office 必要部件、超限文件、单批 21 个。合法状态转换和非法跳态（QUEUED→ACTIVE、FAILED→ACTIVE）分别断言。测试流式 reader 使用有界 chunk，临时目录和文件描述符在异常后清理。先运行红测。
 
-- [ ] **Step 2: 实现上传校验、流式存储和文档迁移**
+- [x] **Step 2: 实现上传校验、流式存储和文档迁移**
 
 按规格创建 documents/document_versions/document_version_events，含 `publication_generation` 和 owner/course 复合约束。流式 SHA-256、字节数和真实签名检查后写 `users/{owner}/courses/{course}/documents/{document}/versions/{version}/source{safe_extension}`。MinIO 完整写入核对大小/checksum，DB 事务创建 QUEUED 版本、ingestion task、Outbox 和事件。
 
-- [ ] **Step 3: 写对象/DB 失败、重复上传和替换失败测试**
+- [x] **Step 3: 写对象/DB 失败、重复上传和替换失败测试**
 
 故障注入 MinIO 成功/PG 提交失败，断言不返回成功且创建受控孤儿清理；MinIO 失败时无 QUEUED 版本/任务。相同 Idempotency-Key/内容返回原文档任务，不同内容 409；同课程同 hash 不默认付费重处理。并发替换只有 version_no 递增的一行未终结版本，旧 ACTIVE 保留；原始文件名不改变 object key。
 
-- [ ] **Step 4: 实现版本、重试、读取和删除入口**
+- [x] **Step 4: 实现版本、重试、读取和删除入口**
 
 实现文档分页/详情/版本/固定版本原文短期 URL；所有路径再验证 owner/course/version。失败重试复用稳定幂等键和已完成检查点。删除先 PG 撤销活动资格、递增 generation、创建清理 Outbox，再异步移除索引/对象；历史引用按保留策略显示原文不可用。完成上传契约，不提前实现 parser。
 
-- [ ] **Step 5: 运行上传集成测试并提交**
+- [x] **Step 5: 运行上传集成测试并提交**
 
 运行 `.venv/bin/python -m pytest backend/tests/unit/test_document_states.py backend/tests/unit/test_file_signatures.py backend/tests/integration/test_document_upload.py backend/tests/integration/test_document_versions.py backend/tests/integration/test_document_delete.py backend/tests/contract/test_documents_api.py -q`，预期全绿。生成 OpenAPI 并检查响应不含内部 object key、Worker hostname 或 lease token。
 

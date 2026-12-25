@@ -1,7 +1,7 @@
 # F05 文档上传与版本管理技术方案
 
-- 状态：已批准待开发（2026-12-23）；尚未实现；2026-12-25 调整替换为无空窗流程，旧卡替换后只停用不迁移
-- 日期：2026-12-23
+- 状态：T05 已在 `feature/f05-document-upload` 功能分支实现并通过受控测试（待 PR 合并）；解析/索引仍为 `NOT_RUN`
+- 日期：2026-12-23（2026-12-25 记录实现与验收）
 - 前置：F00–F04
 - 下游：F06 解析/索引、F08 引用、F10 卡片失效
 
@@ -89,7 +89,7 @@ UNIQUE(document_id, version_no)
 | 路径 | 行为 |
 | --- | --- |
 | `GET /courses/{id}/documents` | 本人课程、游标分页；返回聚合和当前/最近版本状态 |
-| `POST /courses/{id}/documents` | multipart 单文件，202；可选 `replace_document_id` |
+| `POST /courses/{id}/documents` | multipart `files` 1–20 个（单请求可多文件，已确认裁决），202；可选 `replace_document_id` |
 | `GET /documents/{id}` | 详情、版本、阶段、失败码、chunk 数，不泄露对象 key |
 | `GET /documents/{id}/versions` | 历史版本列表，按课程/用户校验 |
 | `POST /documents/{id}/retry` | 幂等重试失败版本；202 |
@@ -112,3 +112,13 @@ UNIQUE(document_id, version_no)
 4. 重试/重复上传/Worker 接管不重复文档或副作用。
 5. 跨用户上传、读取、替换、删除均拒绝；归档课程不能上传。
 6. 删除立即不可检索，卡片失效，清理任务可重入；替换后旧卡停用并可重新生成。
+
+## 9. 实现与验证记录（T05，2026-12-25，功能分支）
+
+- 迁移 `0005_documents` 创建 `documents`、`document_versions`、`document_version_events`；owner/course 通过 `courses(id, owner_id)`、`documents(id, course_id, owner_id)` 复合外键校验，`documents_validate_current_version` 触发器保证 `current_version_id` 仅指向本文档 `ACTIVE` 版本，部分唯一索引 `uq_document_versions_one_unfinished` 保证同文档最多一个未终结版本。`idempotency_records` 的 operation 约束通过追加迁移扩展 `DOCUMENT_MUTATION`，未改写 0002。
+- 实现 `app/domain/documents.py`（状态机、文件数量、文件名清洗、扩展名/MIME 归类、PDF/Office/Markdown 真实签名与加密/压缩炸弹检查、对象键生成与匹配）、`app/adapters/storage/objects.py`（受限分块流式暂存与 SHA-256、MinIO 写入后大小/metadata 校验、幂等删除、短期预签名）、`app/schemas/documents.py`、`app/repositories/documents.py`、`app/services/documents.py`、`app/api/v1/documents.py` 与 `app/worker/handlers/cleanup_document.py`（注册进固定 `HANDLERS`）。
+- 明确裁决：`POST /courses/{id}/documents` 接受 multipart `files` 1–20 个，202 返回逐文件结果；超过 20 个返回 `TOO_MANY_FILES`；替换只能单文件，多文件替换返回 422 `VALIDATION_ERROR`。
+- 重复内容判定使用同课程未删除文档中 `(sha256, original_filename, file_extension, embedding_profile)` 且状态非 `FAILED/ARCHIVED` 的版本，返回 `duplicate=true` 且不写对象/新任务；同 key 不同请求（含不同替换目标、不同操作）返回 409 `IDEMPOTENCY_CONFLICT`。
+- 失败路径：对象写入失败清理已写对象且无 DB 行；DB 事务失败保留已写对象并登记 `cleanup_document` 孤儿任务（payload 含 `object_key`、`document_id`、`version_id`），返回 503；删除任务与孤儿清理均由 Worker 重试，`CLEANUP_FAILED` 可退避重试且缺失对象视为成功。
+- 已执行验证：`ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest -q` 为 `450 passed`；`scripts/check_contracts.py --write` 后 `scripts/check_contracts.py` 通过；OpenAPI 响应不含 `object_key`、`failure_detail`、租约/内部密钥字段。测试使用合成最小 PDF/DOCX/PPTX/Markdown 文件与本机 PG/MinIO，不访问真实课件或模型。
+- 未执行：真实文档解析/切分/Embedding/ES 索引与发布、真实课件探测、真实模型调用均为 `NOT_RUN`（属于 F06 后续任务）；上传成功仅表示版本 `QUEUED` 且原文已不可变保存，不表示可检索。

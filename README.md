@@ -4,7 +4,7 @@
 
 知忆以高校学生自己上传的课程资料为事实边界，将分散的课件、大纲、实验指导、习题和笔记统一解析与索引，提供带可验证引用的课程问答，并把学习偏好、疑问和复习反馈沉淀为可查看、可纠正、可遗忘的长期记忆。
 
-> **当前状态：T00–T03 已合并并验证；T04 模型接入后端已在 `feature/f11-model-gateway` 功能分支实现并通过受控测试（待 PR 合并），真实模型调用为 `NOT_RUN`。** 已提供 FastAPI、共享契约、独立 PG/ES/MinIO、迁移、会话认证、个人课程与学习设置 API、PostgreSQL 持久任务/Outbox/租约 Worker，以及 BYOK 模型配置加密、SSRF 受限出口、模型适配器与无成本模型桩。前端页面、上传、检索、问答、长期记忆与复习尚未实现。
+> **当前状态：T00–T04 已合并并验证；T05 文档上传后端已在 `feature/f05-document-upload` 功能分支实现并通过受控测试（待 PR 合并），文档解析/切分/索引与真实模型调用为 `NOT_RUN`。** 已提供 FastAPI、共享契约、独立 PG/ES/MinIO、迁移、会话认证、个人课程与学习设置 API、PostgreSQL 持久任务/Outbox/租约 Worker、BYOK 模型配置加密、SSRF 受限出口、模型适配器与无成本模型桩，以及课程文档流式上传、不可变原文对象、版本生命周期、固定版本原文短期下载与清理任务。前端页面、解析/检索/问答、长期记忆与复习尚未实现。
 
 ## 设计目标
 
@@ -36,6 +36,7 @@
 - [认证、课程与学习设置](docs/superpowers/specs/20-core-features/f02-f03-auth-courses-design.md)（T02 后端验收记录）
 - [F04 PostgreSQL 持久任务与恢复](docs/superpowers/specs/10-platform/f04-job-queue-design.md)（T03 实现与验收记录）
 - [F11 Embedding 与 BYOK 模型接入](docs/superpowers/specs/20-core-features/f11-model-gateway-design.md)（T04 实现与验证记录）
+- [F05 文档上传与版本管理](docs/superpowers/specs/20-core-features/f05-document-upload-design.md)（T05 实现与验证记录）
 - [系统总体设计](docs/superpowers/specs/00-overview/system-design.md)
 - [团队交付与功能拆分](docs/superpowers/specs/00-overview/team-delivery-design.md)
 - [F00 共享工程与 API 契约](docs/superpowers/specs/10-platform/f00-shared-contracts-design.md)
@@ -204,6 +205,31 @@ ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest \
 
 已验证（2026-12-25）：全量 `ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest -q` 为 `369 passed`；`scripts/check_contracts.py` 通过；`scripts/probe_embedding.py` 默认输出 `NOT_RUN`。真实模型能力、真实流式/结构化能力与预算消耗仍为 `NOT_RUN`；测试探测只声明文本连接成功，不推断流式或结构化能力。
 
+### 文档上传、不可变原文与版本生命周期（T05，功能分支）
+
+迁移 `0005_documents` 新增 `documents`、`document_versions`、`document_version_events`，通过课程/文档复合外键与触发器约束 owner/course 一致、`current_version_id` 只能指向本文档 `ACTIVE` 版本，并用部分唯一索引保证同一文档最多一个未终结版本（`UPLOADING/QUEUED/PARSING/CHUNKING/EMBEDDING/INDEXING/READY`）。文档版本状态机与上传校验位于纯领域模块，真实文件签名检查覆盖 PDF `%PDF-` 与加密标记、DOCX/PPTX ZIP 必需部件/加密/压缩炸弹以及 Markdown UTF-8/非空约束；上传以受限分块流式写入受控暂存目录并计算 SHA-256/字节数，临时文件在成功和失败路径均清理。
+
+`POST /api/v1/courses/{course_id}/documents` 接收 multipart `files` 1–20 个与可选 `replace_document_id`，要求 `Idempotency-Key`，返回 202 与逐文件结果；单请求多文件是本地对 F05 初稿“单文件”与全局“单批最多 20 个”歧义的明确裁决（超 20 个返回 `TOO_MANY_FILES`）。原文件名只用于展示，对象键固定为 `users/{owner}/courses/{course}/documents/{document}/versions/{version}/source.{ext}`；MinIO 写入后核对大小与 SHA-256 元数据。非法文件、超限、加密、伪造格式均在任何对象/数据库写入前拒绝；对象写入失败清理已写对象，DB 提交失败登记 `cleanup_document` 孤儿清理任务并返回 503。同课程相同文件名/哈希/类型复用已有未删除版本并返回 `duplicate=true`；替换保留旧 ACTIVE 版本并递增 `version_no`/`publication_generation`，存在未终结版本时返回 `VERSION_CONFLICT`。同 key 相同请求重放原响应，同 key 不同请求返回 409 `IDEMPOTENCY_CONFLICT`。
+
+读取接口包括课程文档游标分页、文档详情（当前/最近版本）、版本历史分页、`POST /documents/{id}/retry` 幂等重试失败版本，以及 `GET /documents/{id}/content?version_id=` 返回短期 MinIO 预签名下载链接（`Cache-Control: no-store`、`attachment` 安全文件名、仅 ACTIVE/历史归档版本可用）。`DELETE /documents/{id}?confirm=true` 需 `If-Match` 版本号，先软删除并撤销活动资格、归档版本、取消待处理 ingestion 任务，再登记可重试清理任务；`cleanup_document` Worker handler 幂等删除对象并容忍对象已缺失。真实文档解析、切分、Embedding、ES 索引与发布（F06 后续任务）仍为 `NOT_RUN`，上传成功的版本保持 `QUEUED`，不宣称可检索。`python-multipart==0.0.37` 仅用于 multipart 解析并已锁入 `requirements/base.txt`。
+
+```bash
+# T05 单元与契约测试（不访问基础设施）。
+.venv/Scripts/python.exe -m pytest \
+  backend/tests/unit/test_document_states.py \
+  backend/tests/unit/test_file_signatures.py \
+  backend/tests/unit/test_document_staging.py \
+  backend/tests/contract/test_documents_api.py -q
+
+# T05 集成测试（需要健康 PG/MinIO 与 ignored .env）。
+ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest \
+  backend/tests/integration/test_document_upload.py \
+  backend/tests/integration/test_document_versions.py \
+  backend/tests/integration/test_document_delete.py -q
+```
+
+已验证（2026-12-25）：全量 `ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest -q` 为 `450 passed`；`scripts/check_contracts.py` 通过；T05 覆盖四格式/20 文件批量/21 文件拒绝、大小边界、MinIO 与 DB 失败补偿及孤儿清理 Worker、幂等重放与冲突、替换单未终结约束、失败重试、删除软删/任务取消/清理重试、预签名固定版本下载、跨用户与归档课程拒绝，且响应与 OpenAPI 不泄露对象键、失败明细或租约信息。解析库、真实课件解析、ES 索引与真实模型调用仍为 `NOT_RUN`。
+
 ### 测试与依赖锁定
 
 ```bash
@@ -230,7 +256,7 @@ uv pip compile --python .venv/bin/python --universal --generate-hashes \
 
 计划分别提供基础设施 Compose 与完整部署 Compose，复用相同锁定基础设施镜像；部署时构建项目自身镜像，不拉取其他版本基础设施镜像。
 
-后续任务按[团队实施计划](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)推进，T04 模型接入已在 `feature/f11-model-gateway` 分支实现待合并，下一步为 T05 文档上传与解析。每个阶段按对应 Spec、测试和文档验收。
+后续任务按[团队实施计划](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)推进，T04 已合并，T05 文档上传已在 `feature/f05-document-upload` 分支实现待合并，下一步为 F06 文档解析、切分与索引发布。每个阶段按对应 Spec、测试和文档验收。
 
 ## 评测承诺
 
@@ -284,4 +310,4 @@ git config core.hooksPath .githooks
 - 生成模型采用用户 BYOK，前端配置页填写兼容接口、模型名和密钥；后端加密保存且不回显，浏览器不直接调用模型。T04 已实现配置 API、加密存储、撤销检查与 OpenAI-compatible 适配器；真实接口能力为 `NOT_RUN`。
 - 当前首期范围为个人私有课程、无教师端、无 OCR，支持 DOCX/PPTX/PDF/Markdown。
 - 通用知识辅助默认关闭，开启后与课程引用回答明确分区；课程事实、复习卡仍只能来自课程资料。
-- F00–F14 功能技术与文件级实施计划已于 2026-12-23 审核通过；T00–T03 已通过测试并合并，T04 后端已在功能分支通过测试（待 PR 合并），真实模型调用为 `NOT_RUN`。当前不提供课程上传、检索、问答、记忆或复习功能。
+- F00–F14 功能技术与文件级实施计划已于 2026-12-23 审核通过；T00–T04 已通过测试并合并，T05 文档上传后端已在功能分支通过测试（待 PR 合并），真实模型调用为 `NOT_RUN`。当前不提供文档解析/索引、检索、问答、记忆或复习功能。
