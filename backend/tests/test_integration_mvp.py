@@ -121,8 +121,8 @@ def test_mvp_flow_with_hybrid_chat_and_citations(client, fake_models) -> None:
     assert citations[0]["chunk_id"] > 0
     assert any(event == "done" for event, _ in events)
 
-    assert len(fake_models) == 1
-    call = fake_models[0]
+    assert len(fake_models.chat_calls) == 1
+    call = fake_models.chat_calls[0]
     assert call["api_key"] == SECRET_KEY
     assert call["base_url"] == "https://example.com/v1"
     assert call["model"] == "fake-chat"
@@ -147,8 +147,8 @@ def test_mvp_flow_with_hybrid_chat_and_citations(client, fake_models) -> None:
     assert second.status_code == 200, second.text
     second_events = _sse_events(second.text)
     assert any(event == "done" for event, _ in second_events)
-    assert len(fake_models) == 2
-    history = fake_models[1]["messages"]
+    assert len(fake_models.chat_calls) == 2
+    history = fake_models.chat_calls[1]["messages"]
     assert [message["role"] for message in history] == [
         "system",
         "user",
@@ -179,7 +179,7 @@ def test_chat_without_ready_documents_uses_fallback_without_llm(client, fake_mod
     events = _sse_events(response.text)
     answer = "".join(data["delta"] for event, data in events if event == "token")
     assert "还没有已完成解析的文档" in answer
-    assert fake_models == []
+    assert fake_models.chat_calls == []
     assert next(data["citations"] for event, data in events if event == "citations") == []
     detail = client.get(
         f"/api/v1/conversations/{conversation['id']}", headers=headers
@@ -221,7 +221,7 @@ def test_multiple_conversations_per_course_are_isolated(client, fake_models) -> 
             json={"content": content},
         )
         assert response.status_code == 200, response.text
-    assert fake_models == []
+    assert fake_models.chat_calls == []
     first_detail = client.get(
         f"/api/v1/conversations/{first['id']}", headers=headers
     ).json()

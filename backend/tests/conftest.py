@@ -1,6 +1,7 @@
 import os
 import secrets
 from collections.abc import Iterator
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -94,8 +95,9 @@ def client(integration_env) -> Iterator[TestClient]:
 def fake_models(monkeypatch):
     from app.api import chat as chat_api
     from app.clients import embedding
+    from app.memory import extraction as extraction_module
 
-    calls: list[dict] = []
+    fake = SimpleNamespace(chat_calls=[], extraction_calls=[], extraction_handler=None)
 
     def fake_embed_texts(texts):
         return [[0.01] * 1024 for _ in texts]
@@ -104,7 +106,7 @@ def fake_models(monkeypatch):
         return [0.01] * 1024
 
     def fake_stream_chat_completion(*, base_url, api_key, model, messages, max_tokens):
-        calls.append(
+        fake.chat_calls.append(
             {
                 "base_url": base_url,
                 "api_key": api_key,
@@ -115,7 +117,25 @@ def fake_models(monkeypatch):
         )
         yield "根据课程资料，等价类划分是一种黑盒测试方法[1]。"
 
+    def fake_complete_chat_completion(*, base_url, api_key, model, messages, max_tokens):
+        call = {
+            "base_url": base_url,
+            "api_key": api_key,
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+        }
+        fake.extraction_calls.append(call)
+        if fake.extraction_handler is not None:
+            return fake.extraction_handler(call)
+        return "[]"
+
     monkeypatch.setattr(embedding, "embed_texts", fake_embed_texts)
     monkeypatch.setattr(embedding, "embed_query", fake_embed_query)
     monkeypatch.setattr(chat_api, "stream_chat_completion", fake_stream_chat_completion)
-    return calls
+    monkeypatch.setattr(
+        extraction_module,
+        "complete_chat_completion",
+        fake_complete_chat_completion,
+    )
+    return fake

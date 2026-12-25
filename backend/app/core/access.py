@@ -43,7 +43,8 @@ def get_owned_conversation(
 ) -> dict[str, Any]:
     row = conn.execute(
         """
-        SELECT cv.id, cv.course_id, cv.title, cv.created_at, cv.updated_at
+        SELECT cv.id, cv.course_id, cv.title, cv.created_at, cv.updated_at,
+               c.title AS course_title
         FROM conversations cv
         JOIN courses c ON c.id = cv.course_id
         WHERE cv.id = %s AND cv.owner_id = %s AND c.owner_id = %s

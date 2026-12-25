@@ -1,10 +1,12 @@
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
-from app.api import auth, chat, courses, documents, model_settings
+from app.api import auth, chat, courses, documents, memory, model_settings
 from app.api.health import router as health_router
 from app.core.config import get_settings
+from app.memory.service import MemoryConflict, MemoryInvalid, MemoryNotFound
 
 
 def create_app() -> FastAPI:
@@ -16,7 +18,20 @@ def create_app() -> FastAPI:
     app.include_router(courses.router)
     app.include_router(chat.router)
     app.include_router(documents.router)
+    app.include_router(memory.router)
     app.include_router(model_settings.router)
+
+    @app.exception_handler(MemoryInvalid)
+    async def memory_invalid_handler(request: Request, exc: MemoryInvalid):
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+    @app.exception_handler(MemoryNotFound)
+    async def memory_not_found_handler(request: Request, exc: MemoryNotFound):
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+    @app.exception_handler(MemoryConflict)
+    async def memory_conflict_handler(request: Request, exc: MemoryConflict):
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
     return app
 
 
