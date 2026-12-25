@@ -4,7 +4,7 @@
 
 知忆以高校学生自己上传的课程资料为事实边界，将分散的课件、大纲、实验指导、习题和笔记统一解析与索引，提供带可验证引用的课程问答，并把学习偏好、疑问和复习反馈沉淀为可查看、可纠正、可遗忘的长期记忆。
 
-> **当前状态：T00–T02 后端已验证。** 已提供 FastAPI、共享契约、独立 PG/ES/MinIO、迁移、会话认证、个人课程与学习设置 API。前端页面、Worker、上传、检索、问答、长期记忆与复习尚未实现。
+> **当前状态：T00–T03 后端已验证（T03 位于 `feature/f04-job-queue` 功能分支，待在 GitHub 创建 PR 并合并）。** 已提供 FastAPI、共享契约、独立 PG/ES/MinIO、迁移、会话认证、个人课程与学习设置 API，以及 PostgreSQL 持久任务/Outbox、租约 Worker 与恢复基线。前端页面、上传、检索、问答、长期记忆与复习尚未实现。
 
 ## 设计目标
 
@@ -34,6 +34,7 @@
 - [技术规格总索引](docs/superpowers/specs/README.md)（按架构、平台、核心功能、学习体验、评测分类）
 - [团队实施计划入口](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)（已批准，按任务分支交付）
 - [认证、课程与学习设置](docs/superpowers/specs/20-core-features/f02-f03-auth-courses-design.md)（T02 后端验收记录）
+- [F04 PostgreSQL 持久任务与恢复](docs/superpowers/specs/10-platform/f04-job-queue-design.md)（T03 实现与验收记录）
 - [系统总体设计](docs/superpowers/specs/00-overview/system-design.md)
 - [团队交付与功能拆分](docs/superpowers/specs/00-overview/team-delivery-design.md)
 - [F00 共享工程与 API 契约](docs/superpowers/specs/10-platform/f00-shared-contracts-design.md)
@@ -150,6 +151,29 @@ docker compose -p zhiyi-dev \
 
 注册和登录共享进程内限流，多进程部署前需要统一限流。密码使用已锁定的 `argon2-cffi` 实现 Argon2id，避免自行实现密码哈希。邮箱使用 `email-validator` 进行语法和 IDNA 校验，替代手写正则，不执行 DNS 查询。
 
+### 持久任务与 Worker（T03，功能分支）
+
+迁移 `0003_job_outbox` 新增 `job_tasks` 与只允许插入、不可更新/删除的 `outbox_events`。任务唯一键为 `(task_type, aggregate_id, idempotency_key)`；业务写入、任务和 Outbox 事件必须在调用方同一个 PostgreSQL 事务内提交。当前仅内置无外部副作用的 `noop` Worker 测试 handler，不含文档解析、记忆或复习业务 handler。
+
+```bash
+# 仓库根目录启动独立 Worker（backend 需加入模块搜索路径；Ctrl+C 优雅停止）。
+PYTHONPATH=backend .venv/Scripts/python.exe -m app.worker
+# Linux/macOS 使用 .venv/bin/python；停止前不领取新任务，未开始的领取会让出并归还尝试次数。
+
+# T03 单元测试（不访问基础设施）。
+.venv/Scripts/python.exe -m pytest backend/tests/unit/test_job_retry.py backend/tests/unit/test_job_registry.py -q
+
+# PostgreSQL 健康且已配置 ignored .env 后运行 T03 集成测试。
+ZHIYI_INTEGRATION=1 .venv/Scripts/python.exe -m pytest \
+  backend/tests/integration/test_outbox_atomicity.py \
+  backend/tests/integration/test_job_leases.py \
+  backend/tests/integration/test_job_fencing.py \
+  backend/tests/integration/test_job_recovery.py \
+  backend/tests/integration/test_job_migrations.py -q
+```
+
+Worker 通过短事务 `FOR UPDATE SKIP LOCKED` 领取，默认租约 60 秒、心跳 20 秒、最多 5 次尝试，退避为 `min(300, 2 ** (attempts - 1)) + random(0, 5)` 秒，均可在 `.env` 中用 `JOB_*`、`WORKER_POLL_SECONDS` 调整。`commit_if_owner` 在同一事务内条件消费 `(task_id, lease_token, attempts)` 并校验 Outbox generation；租约过期、被接管或任务取消后旧 Worker 无法提交业务结果。超过最大尝试次数的过期租约由恢复标记为 `DEAD_LETTER`（`LEASE_EXHAUSTED`）。任务 payload 在入队和模型校验处拒绝敏感键、动态 import/handler 字段和超限内容；固定注册表拒绝未注册 task type，不从 payload 导入代码。此步骤不改变公开 HTTP API 或 OpenAPI 契约。
+
 ### 测试与依赖锁定
 
 ```bash
@@ -165,7 +189,7 @@ uv pip compile --python .venv/bin/python --universal --generate-hashes \
   requirements/base.in -o requirements/base.txt
 ```
 
-当前 `/health/live` 不访问依赖；`/health/ready` 并行探测 PG/ES/MinIO，成功返回分项状态，任一失败返回安全 503。`/_test/*` 仅存在于 `APP_ENV=test`，不属于公开 API。测试默认跳过真实基础设施；仅在 Compose 已启动且开发环境 `.env` 完整时，设置 `ZHIYI_INTEGRATION=1` 运行集成测试。前端、Worker、完整部署、索引恢复与离线评测仍为 `NOT_RUN`。
+当前 `/health/live` 不访问依赖；`/health/ready` 并行探测 PG/ES/MinIO，成功返回分项状态，任一失败返回安全 503。`/_test/*` 仅存在于 `APP_ENV=test`，不属于公开 API。测试默认跳过真实基础设施；仅在 Compose 已启动且开发环境 `.env` 完整时，设置 `ZHIYI_INTEGRATION=1` 运行集成测试。文档解析/记忆/复习等业务 handler、前端、完整部署、索引恢复与离线评测仍为 `NOT_RUN`。
 
 后续明确区分两种运行方式：
 
@@ -176,7 +200,7 @@ uv pip compile --python .venv/bin/python --universal --generate-hashes \
 
 计划分别提供基础设施 Compose 与完整部署 Compose，复用相同锁定基础设施镜像；部署时构建项目自身镜像，不拉取其他版本基础设施镜像。
 
-后续任务按[团队实施计划](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)推进，下一步为 T03 持久任务与 Worker。每个阶段按对应 Spec、测试和文档验收。
+后续任务按[团队实施计划](docs/superpowers/plans/2026-12-23-team-implementation-roadmap.md)推进，T03 持久任务与 Worker 在 `feature/f04-job-queue` 分支待合并，下一步为 T04 模型接入。每个阶段按对应 Spec、测试和文档验收。
 
 ## 评测承诺
 
@@ -230,4 +254,4 @@ git config core.hooksPath .githooks
 - 生成模型采用用户 BYOK，前端配置页填写兼容接口、模型名和密钥；后端加密保存且不回显，浏览器不直接调用模型。
 - 当前首期范围为个人私有课程、无教师端、无 OCR，支持 DOCX/PPTX/PDF/Markdown。
 - 通用知识辅助默认关闭，开启后与课程引用回答明确分区；课程事实、复习卡仍只能来自课程资料。
-- F00–F14 功能技术与文件级实施计划已于 2026-12-23 审核通过；T00–T02 后端已通过测试。当前不提供课程上传、检索、问答、记忆或复习功能。
+- F00–F14 功能技术与文件级实施计划已于 2026-12-23 审核通过；T00–T03 后端已通过测试（T03 位于功能分支待合并）。当前不提供课程上传、检索、问答、记忆或复习功能。
