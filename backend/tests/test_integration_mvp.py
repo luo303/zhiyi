@@ -372,3 +372,36 @@ def test_model_settings_never_echo_key_and_can_be_cleared(client) -> None:
     after = client.get("/api/v1/model-settings", headers=headers)
     assert after.status_code == 200
     assert after.json()["configured"] is False
+
+
+def test_versions_and_retryable_delete(client, fake_models, monkeypatch):
+    from app.clients import storage
+
+    owner, other = _register(client, "versions"), _register(client, "other")
+    course = _create_course(client, owner)["id"]
+    url = f"/api/v1/courses/{course}/documents"
+    first = _upload_markdown(client, owner, course).json()["id"]
+    target = f"/api/v1/documents/{first}"
+
+    def items():
+        return client.get(url, headers=owner).json()
+
+    def replace(data):
+        return client.post(f"{url}?previous_id={first}", headers=owner,
+                           files={"file": ("new.md", data)})
+
+    assert replace(b"  ").status_code == 202
+    assert items()[1]["is_current"]
+    assert replace(b"# New\nNew material").status_code == 202
+    assert [r["version"] for r in items()] == [3, 2, 1]
+    assert [r["is_current"] for r in items()] == [True, False, False]
+    assert client.post(target + "/activate", headers=other).status_code == 404
+    assert client.delete(target, headers=other).status_code == 404
+    assert client.post(target + "/activate", headers=owner).status_code == 200
+    assert [r["is_current"] for r in items()] == [False, False, True]
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "remove_document", lambda key: 1 / 0)
+        assert client.delete(target, headers=owner).status_code == 503
+        assert all(r["deleting"] and not r["is_current"] for r in items())
+    assert client.delete(target, headers=owner).status_code == 204
+    assert items() == []

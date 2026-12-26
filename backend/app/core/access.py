@@ -25,7 +25,7 @@ def get_owned_document(
     row = conn.execute(
         """
         SELECT d.id, d.course_id, d.filename, d.object_key, d.content_type,
-               d.size_bytes, d.status, d.error, d.chunk_count,
+               d.series_id, d.version, d.deleting, d.size_bytes, d.status, d.error, d.chunk_count,
                d.created_at, d.updated_at
         FROM documents d
         JOIN courses c ON c.id = d.course_id

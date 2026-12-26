@@ -281,7 +281,7 @@ def send_message(
         ready_rows = conn.execute(
             """
             SELECT id FROM documents
-            WHERE course_id = %s AND status = 'ready' ORDER BY id
+            WHERE course_id = %s AND is_current AND status = 'ready' ORDER BY id
             """,
             (conversation["course_id"],),
         ).fetchall()

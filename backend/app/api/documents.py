@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
 
-from app.clients import storage
+from app.clients import search, storage
 from app.clients.storage import StorageError
 from app.core.access import get_owned_course, get_owned_document
 from app.core.config import get_settings
@@ -20,23 +20,28 @@ router = APIRouter(prefix="/api/v1", tags=["documents"])
 
 DOCUMENT_COLUMNS = """
     id, course_id, filename, content_type, size_bytes, status, error,
-    chunk_count, created_at, updated_at
+    chunk_count, series_id, version, is_current, deleting, created_at, updated_at
 """
 
 
-def _view(row: dict) -> dict:
-    return {
-        "id": row["id"],
-        "course_id": row["course_id"],
-        "filename": row["filename"],
-        "content_type": row["content_type"],
-        "size_bytes": row["size_bytes"],
-        "status": row["status"],
-        "error": row["error"],
-        "chunk_count": row["chunk_count"],
-        "created_at": row["created_at"],
-        "updated_at": row["updated_at"],
-    }
+def _lock_series(conn, user_id: int, document_id: int, course_id: int | None = None, *, deleting=False):
+    doc = get_owned_document(conn, user_id, document_id)
+    if course_id is not None and doc["course_id"] != course_id:
+        raise HTTPException(404, "文档不存在")
+    key = (doc["course_id"], doc["series_id"])
+    conn.execute("SELECT id FROM courses WHERE id = %s FOR UPDATE", (key[0],))
+    rows = conn.execute(
+        """SELECT id, version, status, deleting, object_key FROM documents
+           WHERE course_id = %s AND series_id = %s ORDER BY version DESC FOR UPDATE""",
+        key,
+    ).fetchall()
+    if not rows:
+        raise HTTPException(404, "文档不存在")
+    if any(row["status"] == "processing" for row in rows):
+        raise HTTPException(409, "请等待文档处理完成")
+    if rows[0]["deleting"] and not deleting:
+        raise HTTPException(409, "文档正在删除，请重试删除")
+    return key, rows
 
 
 @router.post("/courses/{course_id}/documents", status_code=202)
@@ -45,6 +50,7 @@ def upload_document(
     background_tasks: BackgroundTasks,
     user: CurrentUser,
     file: UploadFile = File(...),
+    previous_id: int | None = None,
 ) -> dict:
     settings = get_settings()
     with connect() as conn:
@@ -73,14 +79,18 @@ def upload_document(
         raise HTTPException(status_code=503, detail=str(exc)) from None
     try:
         with connect() as conn:
+            series, version = uuid4(), 1
+            if previous_id is not None:
+                (_, series), rows = _lock_series(conn, user["id"], previous_id, course_id)
+                version = rows[0]["version"] + 1
             row = conn.execute(
                 f"""
                 INSERT INTO documents
-                    (course_id, filename, object_key, content_type, size_bytes, status)
-                VALUES (%s, %s, %s, %s, %s, 'processing')
+                    (course_id, filename, object_key, content_type, size_bytes, status, series_id, version)
+                VALUES (%s, %s, %s, %s, %s, 'processing', %s, %s)
                 RETURNING {DOCUMENT_COLUMNS}
                 """,
-                (course_id, filename, object_key, content_type, len(data)),
+                (course_id, filename, object_key, content_type, len(data), series, version),
             ).fetchone()
     except Exception:
         try:
@@ -89,7 +99,7 @@ def upload_document(
             logger.warning("could not remove orphan MinIO object %s", object_key)
         raise
     background_tasks.add_task(ingest_document, row["id"])
-    return _view(row)
+    return row
 
 
 @router.get("/courses/{course_id}/documents")
@@ -103,7 +113,7 @@ def list_documents(course_id: int, user: CurrentUser) -> list[dict]:
             """,
             (course_id,),
         ).fetchall()
-    return [_view(row) for row in rows]
+    return rows
 
 
 @router.post("/documents/{document_id}/retry", status_code=202)
@@ -113,7 +123,7 @@ def retry_document(
     user: CurrentUser,
 ) -> dict:
     with connect() as conn:
-        get_owned_document(conn, user["id"], document_id)
+        _lock_series(conn, user["id"], document_id)
         row = conn.execute(
             f"""
             UPDATE documents
@@ -126,4 +136,38 @@ def retry_document(
     if row is None:
         raise HTTPException(status_code=409, detail="只有失败的文档可以重试")
     background_tasks.add_task(ingest_document, document_id)
-    return _view(row)
+    return row
+
+
+@router.post("/documents/{document_id}/activate")
+def activate_document(document_id: int, user: CurrentUser) -> dict:
+    with connect() as conn:
+        key, rows = _lock_series(conn, user["id"], document_id)
+        if not any(r["id"] == document_id and r["status"] == "ready" for r in rows):
+            raise HTTPException(409, "只能启用已就绪的版本")
+        conn.execute(
+            "UPDATE documents SET is_current=false WHERE course_id=%s AND series_id=%s AND is_current",
+            key,
+        )
+        return conn.execute(
+            f"UPDATE documents SET is_current=true WHERE id=%s RETURNING {DOCUMENT_COLUMNS}",
+            (document_id,),
+        ).fetchone()
+
+
+@router.delete("/documents/{document_id}", status_code=204)
+def delete_document(document_id: int, user: CurrentUser) -> None:
+    with connect() as conn:
+        key, rows = _lock_series(conn, user["id"], document_id, deleting=True)
+        conn.execute(
+            "UPDATE documents SET deleting=true, is_current=false WHERE course_id=%s AND series_id=%s",
+            key,
+        )
+    try:
+        for row in rows:
+            search.delete_document_chunks(row["id"])
+            storage.remove_document(row["object_key"])
+    except Exception:
+        raise HTTPException(503, "资料已停用，清理未完成，请重试删除") from None
+    with connect() as conn:
+        conn.execute("DELETE FROM documents WHERE course_id=%s AND series_id=%s AND deleting", key)
