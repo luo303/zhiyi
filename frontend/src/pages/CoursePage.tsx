@@ -14,7 +14,7 @@ const modes = [
 
 const Bubble = memo(function Bubble({message, courseId}: {message: Message; courseId: number}) {
   if (message.role === 'user') return <div className="question">{message.content}</div>
-  if (message.items?.length) return <Deck items={message.items} courseId={courseId}/>
+  if (message.items?.length) return <Deck key={message.items.map(i => i.id).join(',')} items={message.items} courseId={courseId}/>
   return <article className="answer">
     <Answer content={message.content} citations={message.citations}/>
     {message.citations.map(source => <Source key={source.index} source={source}/>)}
@@ -69,6 +69,25 @@ function Workspace({courseId}: {courseId: number}) {
     if (el && follow.current) el.scrollTop = el.scrollHeight
   }
   useEffect(bottom, [messages, streaming, panel])
+
+  async function showChat(next: 'chat' | 'documents') {
+    if (panel === 'review' && active) {
+      setLoading(true)
+      try {
+        const detail = await getConversation(active)
+        setMessages(detail.messages)
+      } catch (e) { setError(errorMessage(e)) }
+      finally { setLoading(false) }
+    }
+    setPanel(next)
+  }
+
+  function removePractice(ids: number[]) {
+    setMessages(old => old.map(message => {
+      if (!message.items?.some(item => ids.includes(item.source.document_id))) return message
+      return { ...message, items: message.items.filter(item => !ids.includes(item.source.document_id)) }
+    }))
+  }
 
   async function select(id?: number) {
     if (loading || streaming) return
@@ -169,11 +188,11 @@ function Workspace({courseId}: {courseId: number}) {
     <aside>
       <Link to="/" className="course-back"><ArrowLeft size={17}/>{course.title}</Link>
       <div className="switcher">
-        <button aria-pressed={panel === 'chat'} onClick={() => setPanel('chat')}><MessageCircle/>会话</button>
-        <button aria-pressed={panel === 'documents'} onClick={() => setPanel('documents')}><FileText/>资料</button>
-        <button aria-pressed={panel === 'review'} disabled={streaming} onClick={() => setPanel('review')}><BookOpen/>复习</button>
+        <button aria-pressed={panel === 'chat'} disabled={loading} onClick={() => showChat('chat')}><MessageCircle/>会话</button>
+        <button aria-pressed={panel === 'documents'} disabled={loading} onClick={() => showChat('documents')}><FileText/>资料</button>
+        <button aria-pressed={panel === 'review'} disabled={loading || streaming} onClick={() => setPanel('review')}><BookOpen/>复习</button>
       </div>
-      {panel === 'documents' ? <Documents courseId={courseId}/> : <div className="threads">
+      {panel === 'documents' ? <Documents courseId={courseId} onDelete={removePractice}/> : <div className="threads">
         <button className="btn btn-secondary btn-block" disabled={loading || streaming} onClick={() => select()}><Plus size={17}/>新会话</button>
         {threads.map(t => <button className="thread" disabled={loading || streaming} key={t.id} title={t.title}
           aria-current={active === t.id && panel === 'chat'} onClick={() => select(t.id)}>{t.title}</button>)}

@@ -4,7 +4,7 @@ import { activateDocument, deleteDocument, errorMessage, getDocuments, retryDocu
 import { formatBytes, formatDate } from '../format'
 import type { DocumentItem } from '../types'
 
-export default function Documents({ courseId }: { courseId: number }) {
+export default function Documents({ courseId, onDelete }: { courseId: number; onDelete: (ids: number[]) => void }) {
   const [docs, setDocs] = useState<DocumentItem[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -80,8 +80,11 @@ export default function Documents({ courseId }: { courseId: number }) {
           {!newest.deleting && <button className="btn btn-secondary btn-small" disabled={locked}
             onClick={() => pick(active.id)}>上传新版</button>}
           <button className="btn btn-ghost btn-small danger" disabled={locked} onClick={() => {
-            if (confirm(`永久删除「${active.filename}」的全部 ${versions.length} 个版本？历史回答和引用快照会保留。`))
-              void change(() => deleteDocument(active.id))
+            if (confirm(`永久删除「${active.filename}」的全部 ${versions.length} 个版本？关联练习也会删除，历史回答和引用快照会保留。`))
+              void change(async () => {
+                await deleteDocument(active.id)
+                onDelete(versions.map(d => d.id))
+              })
           }}><Trash2 size={14}/>{newest.deleting ? '重试删除' : '删除资料'}</button>
         </div>
       </details>
