@@ -18,7 +18,7 @@
 - **引用与流式输出**：SSE 流式返回 token；回答中的 `[n]` 由后端映射到本次检索到的真实切片；对话页展示引用资料和片段摘要。
 - **BYOK 对话模型**：用户在“模型设置”中填写 OpenAI Chat Completions 兼容接口、模型和 API Key；Key 使用 Fernet 加密保存在服务端，接口不回显。
 - **长期记忆**：每轮回答完成后，后台从已完成的用户发言中提炼跨会话记忆（个人画像、偏好、习惯、目标、项目/课程事实、协作规则）；支持 `auto / suggest / off` 三种模式、候选确认、版本与来源证据、手工新增/编辑/归档。后续对话会自动注入稳定画像和相关记忆；记忆只用于个性化，不是课程事实，也不进入课程引用映射。“记忆”页可查看画像、全部记忆和历史版本、待确认候选。
-- **前端**：React + TypeScript + Vite；登录/注册、课程列表、课程详情（文档 + 问答）、记忆管理、模型设置。
+- **[前端界面](docs/frontend.md)**：深浅主题、课程画廊与列表、侧栏导航、移动端资料视图。GSAP 负责页面和图标动效，支持系统减少动态效果设置。
 
 ## 技术栈
 
@@ -33,7 +33,7 @@
 | 对话模型 | 用户 BYOK，OpenAI Chat Completions 协议 |
 | 长期记忆提炼 | 后台使用用户 BYOK 对话模型；平台 Embedding 生成记忆向量 |
 | 文档解析 | `pypdf`、`python-pptx`、`python-docx`；Markdown 按 UTF-8 读取 |
-| 前端 | React 19 + TypeScript + Vite 8，Lucide 图标，react-markdown + remark-gfm |
+| 前端 | React 19 + TypeScript + Vite 8，GSAP，Lucide 图标，react-markdown + remark-gfm |
 | 异步 | FastAPI `BackgroundTasks`（文档入库与记忆提炼；仅 MVP 演示使用，非持久化队列） |
 | 测试 | pytest + FastAPI TestClient；集成测试用假 Embedding/LLM，不消耗外部模型额度 |
 | 检索评测 | `eval/` 黄金集与隔离环境评测器；使用真实平台 Embedding，不调用 LLM |
