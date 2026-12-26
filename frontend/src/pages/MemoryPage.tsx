@@ -257,10 +257,6 @@ export default function MemoryPage() {
       <div className="page-head">
         <div>
           <h1 className="page-title">长期记忆</h1>
-          <p className="page-subtitle">
-            知忆会从你已完成的对话中提炼跨会话记忆，并在后续对话中用于理解你的背景、偏好和习惯。
-            提炼会使用你在“模型设置”中配置的对话模型，记忆向量由平台内置 Embedding 生成。
-          </p>
         </div>
         <div className="memory-mode">
           <label className="field">
@@ -315,9 +311,6 @@ export default function MemoryPage() {
 
         {tab === 'profile' && (
           <div>
-            <p className="muted small">
-              这里只展示跨课程通用且当前生效的记忆摘要；全部内容和历史在“全部记忆”中。
-            </p>
             <div className="memory-profile-grid">
               <div className="memory-facet">
                 <h3>关于你</h3>
@@ -350,9 +343,6 @@ export default function MemoryPage() {
         {tab === 'all' && (
           <div>
             <div className="memory-tab-head">
-              <p className="muted small">
-                记忆会随对话自动更新；你可以手动添加、纠正、归档，修改会在下一次对话立即生效。
-              </p>
               <button
                 className="btn btn-primary"
                 type="button"
@@ -530,9 +520,6 @@ export default function MemoryPage() {
 
         {tab === 'pending' && (
           <div>
-            <p className="muted small">
-              接受后才会生效；拒绝的候选不会进入长期记忆。你可以在“全部记忆”中继续修改。
-            </p>
             <div className="memory-list">
               {candidates.length === 0 ? (
                 <div className="empty-state">暂无待确认候选。</div>

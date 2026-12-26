@@ -1,3 +1,4 @@
+import { BookOpen } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -31,9 +32,8 @@ export default function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <div className="auth-brand">知忆</div>
+        <div className="auth-brand"><BookOpen/>知忆</div>
         <h1 className="auth-title">{isLogin ? '登录' : '注册'}</h1>
-        <p className="auth-subtitle">以课程资料为依据的问答助手</p>
         <form className="form" onSubmit={handleSubmit}>
           <label className="field">
             <span>邮箱</span>
@@ -55,7 +55,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               autoComplete={isLogin ? 'current-password' : 'new-password'}
               minLength={8}
               maxLength={128}
-              placeholder="至少 8 位"
+              placeholder={isLogin ? '' : '至少 8 位'}
               required
             />
           </label>

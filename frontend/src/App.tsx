@@ -1,5 +1,6 @@
+import { BookOpen, BookMarked, Brain, Settings2, LogOut } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { clearToken, getToken } from './api'
 import AuthPage from './pages/AuthPage'
 import CoursePage from './pages/CoursePage'
@@ -18,19 +19,19 @@ function AppNav() {
   if (!getToken() || onAuthPage) return null
   return (
     <nav className="app-nav">
-      <Link className="brand" to="/">知忆</Link>
+      <Link className="brand" to="/"><BookOpen/>知忆</Link>
       <div className="nav-links">
-        <Link className="nav-link" to="/">课程</Link>
-        <Link className="nav-link" to="/memory">记忆</Link>
-        <Link className="nav-link" to="/settings">模型设置</Link>
-        <button
+        <NavLink className="nav-link" to="/"><BookMarked size={17}/>课程</NavLink>
+        <NavLink className="nav-link" to="/memory"><Brain size={17}/>记忆</NavLink>
+        <NavLink className="nav-link" to="/settings"><Settings2 size={17}/>模型设置</NavLink>
+        <button aria-label="退出登录" title="退出登录"
           className="btn btn-ghost"
           onClick={() => {
             clearToken()
             navigate('/login')
           }}
         >
-          退出
+          <LogOut size={17}/>
         </button>
       </div>
     </nav>
