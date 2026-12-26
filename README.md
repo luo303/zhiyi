@@ -2,15 +2,17 @@
 
 以课程资料为事实边界的课程问答助手，实训/演示项目。
 
-> **当前状态（2026-12-26）：MVP、长期记忆与检索评测（v1/v2）已完成。** 已打通注册登录、课程、文档上传到 MinIO、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PostgreSQL 切片事实与 Elasticsearch 混合检索、每课程多会话、BYOK 对话模型、SSE 流式回答、引用映射、跨会话长期记忆和 React 前端；并基于全部 9 份授权课件建立了 v1 40 题基线，扩充到 v2 120 题（含不可回答题）的 RAG 检索黄金集与可复现评测脚本。
+> **当前状态（2026-12-26）：已支持课程智能界面、练习、文档版本管理、长期记忆与检索评测（v1/v2）。** 已打通注册登录、课程、文档上传到 MinIO、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PostgreSQL 切片事实与 Elasticsearch 混合检索、每课程多会话、BYOK 对话模型、SSE 流式回答、引用映射、跨会话长期记忆和 React 前端；并基于全部 9 份授权课件建立了 v1 40 题基线，扩充到 v2 120 题（含不可回答题）的 RAG 检索黄金集与可复现评测脚本。
 >
-> 暂不包含：复习卡/小测、智能组件页面、OCR、文档版本与删除、持久化后台任务。
+> 暂不包含：OCR、持久化后台任务。
 
 ## 已实现功能
 
 - **账号**：邮箱 + 密码注册/登录，Argon2id 密码哈希，JWT Bearer 会话。
 - **课程**：创建、列表、详情，用户之间严格隔离。
 - **文档入库**：上传原文到 MinIO → 解析 → 切分 → 平台内置 Embedding（SiliconFlow `BAAI/bge-m3`）→ 切片写入 PostgreSQL、全文与向量写入 Elasticsearch。
+- **[资料版本](docs/document-versions.md)**：展开资料后上传新版、切回旧版或删除全部版本。新版就绪后才会切换。删除会清除关联练习，历史回答和引用快照保留。
+- **[学习界面](docs/study.md)**：输入学习主题，选择自动、对比、步骤、复习卡或小测。点击正文引用可展开对应版本的切片。复习页按课程汇总当前版本的练习，支持翻卡、单选判分和再练。需要模型遵循表格格式，无法解析时显示原回答。
 - **解析格式**：PDF（文本型，不含 OCR）、Markdown、PPTX、DOCX；失败文档可重试。
 - **问答**：每个课程可有多个会话；每次提问按课程做 BM25 + 向量混合召回（RRF 融合），由用户自己配置的 OpenAI 兼容对话模型生成回答。
 - **引用与流式输出**：SSE 流式返回 token；回答中的 `[n]` 由后端映射到本次检索到的真实切片；对话页展示引用资料和片段摘要。
@@ -31,7 +33,7 @@
 | 对话模型 | 用户 BYOK，OpenAI Chat Completions 协议 |
 | 长期记忆提炼 | 后台使用用户 BYOK 对话模型；平台 Embedding 生成记忆向量 |
 | 文档解析 | `pypdf`、`python-pptx`、`python-docx`；Markdown 按 UTF-8 读取 |
-| 前端 | React 19 + TypeScript + Vite 8，无 UI 框架 |
+| 前端 | React 19 + TypeScript + Vite 8，Lucide 图标，react-markdown + remark-gfm |
 | 异步 | FastAPI `BackgroundTasks`（文档入库与记忆提炼；仅 MVP 演示使用，非持久化队列） |
 | 测试 | pytest + FastAPI TestClient；集成测试用假 Embedding/LLM，不消耗外部模型额度 |
 | 检索评测 | `eval/` 黄金集与隔离环境评测器；使用真实平台 Embedding，不调用 LLM |
@@ -131,7 +133,7 @@ cd frontend && npm install && npm run dev
 - MVP 不接受 `/responses` 地址；`/v1/responses` 这类地址会在保存或发送时被拒绝并给出提示。
 - API Key 以 Fernet 密文保存在 PostgreSQL，响应、日志和前端页面都不回显。
 - 每个用户保留一份当前配置；修改模型/地址时可留空 API Key 以沿用旧 Key。
-- 长期记忆提炼也使用当前配置的对话模型：每轮回答完成后会在后台额外调用一次进行非流式提炼（模式为 `off` 时除外）。不想额外消耗模型额度时，可在“记忆”页切到 `suggest` 或 `off`。
+- 长期记忆提炼也使用当前配置的对话模型：每轮回答完成后会在后台额外调用一次进行非流式提炼（模式为 `off` 时除外）。不想额外消耗模型额度时，可在“记忆”页切到 `off`。
 
 ## 长期记忆
 
@@ -144,6 +146,8 @@ cd frontend && npm install && npm run dev
 - 详细链路、数据结构、接口与限制见 [docs/memory.md](docs/memory.md)。
 
 ## 数据库迁移
+
+0006 引入文档版本，0007 引入练习。已有原生迁移的环境执行 up 至 7。重构前的 Alembic 表与当前迁移不兼容，请使用独立数据库、ES 索引前缀和 MinIO 桶，保留旧数据。
 
 迁移文件在 `backend/migrations/`，命名与 GoForge 一致：`0001_name.up.sql` / `0001_name.down.sql`。执行器以 `schema_migrations` 记录版本和 dirty 状态，先标记 dirty，再在事务中执行 SQL，成功后清除 dirty；中途失败保留 dirty 以便人工恢复。
 
@@ -163,11 +167,11 @@ PYTHONPATH=backend .venv/bin/python -m pytest -q
 # 全量测试：需要本地基础设施健康，并会创建/清理临时数据库、ES 索引和 MinIO bucket
 ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q
 
-# 前端类型检查和生产构建
-cd frontend && npm run build
+# 前端类型检查、生产构建与 SSE 测试（Node 24）
+cd frontend && npm run build && node --test tests/stream.test.mjs
 ```
 
-集成测试用假的 Embedding 和 LLM 替身（包括记忆提炼的非流式模型响应），不会调用真实模型额度。当前全量测试为 49 passed（单元测试 34 passed、15 skipped）。检索评测的版本索引、命令与结果见 [eval/README.md](eval/README.md)；v2 方法与完整分析见 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)。
+集成测试用假的 Embedding 和 LLM 替身（包括记忆提炼的非流式模型响应），不会调用真实模型额度。当前全量测试为 53 passed（单元测试 35 passed、18 skipped）。检索评测的版本索引、命令与结果见 [eval/README.md](eval/README.md)；v2 方法与完整分析见 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)。
 
 ### Elasticsearch 中文分词
 
@@ -213,7 +217,7 @@ PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval.py --run --output ev
 - 记忆模式只有全局开关，不支持按会话单独关闭；没有置顶、到期时间、状态记忆、永久删除或自动合并。归档仅表示不再使用，之后再次被明确提及仍可能被重新提炼。
 - 记忆召回在 PostgreSQL 内完成，没有 ES 记忆索引；更换 Embedding 模型后不会自动重算旧记忆向量。归档的旧向量保留在库中但不参与召回。
 - 每个用户只保存一份对话模型配置，没有多模型 Profile。
-- 尚未实现复习卡、智能组件页面、文档删除/版本管理、课程删除、会话删除。
+- 尚未实现课程删除、会话删除和单独删除某一资料版本。
 - 记忆提炼尚未用真实第三方对话模型做端到端手测；自动化测试用假响应覆盖协议调用与解析/校验链路，真实模型对 JSON 格式和证据原句的遵循度需用实际 provider 观察。
 - 检索评测 v2 为 120 题（100 可回答 / 20 不可回答）、253 条 gold 证据的章节级召回集；不可回答题偏跨数据集/课外远负例，top1 余弦阈值分析是同集探索性结果，答案正确性、引用忠实度、拒答质量和多轮查询仍未评测，结论不宜外推到更大语料。见 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)。
 - 前端目前通过 Vite 开发代理访问 API；生产部署所需的静态文件服务/反向代理尚未配置。

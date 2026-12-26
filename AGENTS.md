@@ -6,7 +6,9 @@
 
 当前已实现：注册登录、课程、文档上传（MinIO）、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PG 切片事实 + ES 混合索引、每课程多会话、BYOK 对话模型、SSE 流式回答、后端引用映射、跨会话长期记忆（自动提炼、候选确认、版本/证据、画像与相关记忆注入、记忆管理页）和 React 前端；并建立了课程资料检索黄金集与隔离评测脚本：v1 40 题基线保留，v2 扩到 120 题（含不可回答题），见 `eval/README.md`。
 
-暂不包含：复习卡/小测、智能组件页面、OCR、文档版本/删除、持久化后台任务；长期记忆当前不支持按会话关闭、置顶/到期、ES 记忆索引和持久化提炼队列。
+已支持课程智能回答（Markdown 对比表、步骤、复习卡与小测）、按课程复习和文档版本切换与整组删除。详见 `docs/study.md`、`docs/document-versions.md`。
+
+暂不包含：OCR、持久化后台任务；长期记忆当前不支持按会话关闭、置顶/到期、ES 记忆索引和持久化提炼队列。
 
 ## 固定技术栈
 
@@ -36,6 +38,7 @@ PostgreSQL 是业务、文档切片与长期记忆的来源；Elasticsearch 索�
 ## 实现注意
 
 - 所有资源访问都要校验当前用户和课程的归属。
+- 聊天检索和课程练习只使用当前版本，历史引用保留快照。新版成功后事务切换，整组删除先停用再清理。练习题必须绑定本轮后端映射的切片，前端不执行模型生成的代码。
 - 引用必须由后端映射到本次检索到的真实文档片段，不让模型编造来源。
 - 课程证据不足时明确说明，不用通用知识冒充课程答案。
 - 写操作必须留在所属用户/课程范围内；BYOK 密钥不写日志、不回显、不进入前端。
@@ -57,6 +60,7 @@ backend/app/core/        # 配置、安全、依赖、归属校验
 backend/app/clients/     # Embedding、LLM、Elasticsearch、MinIO
 backend/app/db/          # 原生 SQL 连接与迁移执行器
 backend/app/ingest/      # 解析、切分、入库流水线
+backend/app/study.py     # 练习表格校验、来源绑定与题目读取
 backend/app/memory/      # 长期记忆存储、提炼、检索、候选与模式
 backend/migrations/      # 原生 SQL 迁移（up/down）
 backend/tests/           # 单元与集成测试
@@ -87,6 +91,8 @@ PYTHONPATH=backend .venv/bin/python -m app.db.migrate up
 
 # 前端
 cd frontend && npm install && npm run dev
+# 前端构建和流式协议测试（在 frontend 下，Node 24）
+npm run build && node --test tests/stream.test.mjs
 
 # 测试
 PYTHONPATH=backend .venv/bin/python -m pytest -q
