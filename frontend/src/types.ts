@@ -20,6 +20,10 @@ export type Course = {
 export type DocumentItem = {
   id: number
   course_id: number
+  series_id: string
+  is_current: boolean
+  deleting: boolean
+  version: number
   filename: string
   content_type: string
   size_bytes: number
@@ -55,7 +59,7 @@ export type Message = {
   content: string
   citations: Citation[]
   created_at?: string
-  pending?: boolean
+  items?: StudyItem[]
 }
 
 export type Conversation = {
@@ -130,3 +134,15 @@ export type MemoryVersion = {
 export type MemorySettings = {
   mode: MemoryMode
 }
+
+export type StudyItem = {
+  id: number
+  question: string
+  answer: string
+  options: string[]
+  correct: number | null
+  mastered: boolean | null
+  source: Citation
+}
+
+export type Mode = 'auto' | 'cards' | 'quiz' | 'compare' | 'steps'

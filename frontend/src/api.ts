@@ -1,5 +1,7 @@
 import type {
   AuthResponse,
+  StudyItem,
+  Mode,
   Citation,
   Conversation,
   ConversationDetail,
@@ -165,10 +167,10 @@ export function getDocuments(courseId: number): Promise<DocumentItem[]> {
   return apiFetch(`/courses/${courseId}/documents`)
 }
 
-export function uploadDocument(courseId: number, file: File): Promise<DocumentItem> {
+export function uploadDocument(courseId: number, file: File, previousId?: number): Promise<DocumentItem> {
   const form = new FormData()
   form.append('file', file)
-  return apiFetch(`/courses/${courseId}/documents`, {
+  return apiFetch(`/courses/${courseId}/documents${previousId ? `?previous_id=${previousId}` : ''}`, {
     method: 'POST',
     body: form,
   })
@@ -196,7 +198,7 @@ export function getConversation(conversationId: number): Promise<ConversationDet
 export type StreamHandlers = {
   onToken: (delta: string) => void
   onCitations: (citations: Citation[]) => void
-  onDone: (payload: { conversation_id: number; message_id: number }) => void
+  onDone: (payload: { conversation_id: number; message_id: number; items: StudyItem[] }) => void
   onError: (message: string) => void
 }
 
@@ -223,6 +225,8 @@ export async function streamMessage(
   conversationId: number,
   content: string,
   handlers: StreamHandlers,
+  mode: Mode,
+  signal: AbortSignal,
 ): Promise<void> {
   const token = getToken()
   const headers: Record<string, string> = {
@@ -234,7 +238,8 @@ export async function streamMessage(
     {
       method: 'POST',
       headers,
-      body: JSON.stringify({ content }),
+      signal,
+      body: JSON.stringify({ content, mode }),
     },
   )
   if (!response.ok) {
@@ -327,5 +332,23 @@ export function setMemorySettings(mode: MemoryMode): Promise<MemorySettings> {
   return apiFetch("/memory-settings", {
     method: "PATCH",
     body: JSON.stringify({ mode }),
+  })
+}
+
+export function activateDocument(id: number): Promise<DocumentItem> {
+  return apiFetch(`/documents/${id}/activate`, { method: 'POST' })
+}
+
+export function deleteDocument(id: number): Promise<void> {
+  return apiFetch(`/documents/${id}`, { method: 'DELETE' })
+}
+
+export function getStudy(courseId: number): Promise<StudyItem[]> {
+  return apiFetch(`/courses/${courseId}/study`)
+}
+
+export function attempt(courseId: number, id: number, result: {choice: number} | {remembered: boolean}) {
+  return apiFetch<{mastered: boolean}>(`/courses/${courseId}/study/${id}`, {
+    method: 'POST', body: JSON.stringify(result),
   })
 }
