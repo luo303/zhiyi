@@ -447,3 +447,40 @@ def test_cards_require_mapped_sources():
     assert not parse_study(card, [])
     assert parse_study(card, [{"index": 1}])[0]["correct"] is None
     assert not parse_study(card + "\n内容", [{"index": 1}])
+
+
+def test_card_scope_follows_current_version(client, fake_models, monkeypatch):
+    from app.api import chat
+
+    owner = _register(client, "cards")
+    course = _create_course(client, owner)["id"]
+    other_course = _create_course(client, owner)["id"]
+    doc = _upload_markdown(client, owner, course).json()["id"]
+    _configure_model(client, owner)
+    conv = _create_conversation(client, owner, course)["id"]
+    url = f"/api/v1/conversations/{conv}"
+    deck = f"/api/v1/courses/{course}/study"
+    upload = f"/api/v1/courses/{course}/documents?previous_id={doc}"
+    file = {"file": ("软件测试.md", b"# update\nCurrent material only")}
+
+    def stream(**kwargs):
+        yield "|问题|答案|来源|\n|---|---|---|\n|提问|回答|[1]|"
+
+    monkeypatch.setattr(chat, "stream_chat_completion", stream)
+
+    def ask():
+        response = client.post(url + "/messages", headers=owner, json={"content": QUESTION})
+        return dict(_sse_events(response.text))["done"]["items"][0]
+
+    card = ask()
+    assert client.post(deck + f"/{card['id']}", headers=owner,
+                       json={"remembered": False}).json() == {"mastered": False}
+    assert client.post(f"/api/v1/courses/{other_course}/documents?previous_id={doc}",
+                       files=file, headers=owner).status_code == 404
+    assert client.post(upload, files=file, headers=owner).status_code == 202
+    assert client.get(deck, headers=owner).json() == []
+    assert ask()["source"]["document_version"] == 2
+    assert client.post(f"/api/v1/documents/{doc}/activate", headers=owner).status_code == 200
+    restored = client.get(deck, headers=owner).json()
+    assert len(restored) == 1 and restored[0]["mastered"] is False
+    assert ask()["source"]["document_version"] == 1

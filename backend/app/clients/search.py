@@ -86,12 +86,14 @@ def delete_document_chunks(document_id: int) -> None:
     settings = get_settings()
     client = _client()
     try:
-        client.delete_by_query(
+        result = client.delete_by_query(
             index=settings.chunks_index,
             query={"term": {"document_id": document_id}},
             refresh=True,
             conflicts="proceed",
         )
+        if result.get("timed_out") or result.get("failures") or result.get("version_conflicts"):
+            raise SearchError("Elasticsearch 索引清理未完成")
     except NotFoundError:
         return
     except Exception as exc:
