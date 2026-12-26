@@ -39,15 +39,15 @@ def _cleanup_partial(document_id: int) -> None:
 
 
 def _fail(document_id: int, message: str) -> None:
-    _mark_failed(document_id, message)
     _cleanup_partial(document_id)
+    _mark_failed(document_id, message)
 
 
 def _run(document_id: int) -> None:
     with connect() as conn:
         document = conn.execute(
             """
-            SELECT id, course_id, filename, object_key
+            SELECT id, course_id, filename, object_key, series_id
             FROM documents WHERE id = %s
             """,
             (document_id,),
@@ -101,9 +101,13 @@ def _run(document_id: int) -> None:
     search.index_chunks(stored)
     with connect() as conn:
         conn.execute(
+            "UPDATE documents SET is_current=false WHERE course_id=%s AND series_id=%s AND is_current",
+            (document["course_id"], document["series_id"]),
+        )
+        conn.execute(
             """
             UPDATE documents
-            SET status = 'ready', error = NULL, chunk_count = %s, updated_at = now()
+            SET is_current = true, status = 'ready', error = NULL, chunk_count = %s, updated_at = now()
             WHERE id = %s
             """,
             (len(stored), document_id),

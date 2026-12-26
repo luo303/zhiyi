@@ -117,6 +117,7 @@ def test_mvp_flow_with_hybrid_chat_and_citations(client, fake_models) -> None:
     assert "[1]" in answer
     assert citations
     assert citations[0]["document_title"] == "软件测试.md"
+    assert citations[0]["document_version"] == 1
     assert citations[0]["locator"].startswith("章节：")
     assert citations[0]["chunk_id"] > 0
     assert any(event == "done" for event, _ in events)
@@ -372,3 +373,114 @@ def test_model_settings_never_echo_key_and_can_be_cleared(client) -> None:
     after = client.get("/api/v1/model-settings", headers=headers)
     assert after.status_code == 200
     assert after.json()["configured"] is False
+
+
+def test_versions_and_retryable_delete(client, fake_models, monkeypatch):
+    from app.clients import storage
+
+    owner, other = _register(client, "versions"), _register(client, "other")
+    course = _create_course(client, owner)["id"]
+    url = f"/api/v1/courses/{course}/documents"
+    first = _upload_markdown(client, owner, course).json()["id"]
+    target = f"/api/v1/documents/{first}"
+
+    def items():
+        return client.get(url, headers=owner).json()
+
+    def replace(data):
+        return client.post(f"{url}?previous_id={first}", headers=owner,
+                           files={"file": ("new.md", data)})
+
+    assert replace(b"  ").status_code == 202
+    assert items()[1]["is_current"]
+    assert replace(b"# New\nNew material").status_code == 202
+    assert [r["version"] for r in items()] == [3, 2, 1]
+    assert [r["is_current"] for r in items()] == [True, False, False]
+    assert client.post(target + "/activate", headers=other).status_code == 404
+    assert client.delete(target, headers=other).status_code == 404
+    assert client.post(target + "/activate", headers=owner).status_code == 200
+    assert [r["is_current"] for r in items()] == [False, False, True]
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "remove_document", lambda key: 1 / 0)
+        assert client.delete(target, headers=owner).status_code == 503
+        assert all(r["deleting"] and not r["is_current"] for r in items())
+    assert client.delete(target, headers=owner).status_code == 204
+    assert items() == []
+
+
+def test_study_flow(client, fake_models, monkeypatch):
+    from app.api import chat
+
+    owner, other = _register(client, "study"), _register(client, "stranger")
+    course = _create_course(client, owner)["id"]
+    doc = _upload_markdown(client, owner, course).json()
+    _configure_model(client, owner)
+    conv = _create_conversation(client, owner, course)["id"]
+    url = f"/api/v1/conversations/{conv}"
+    deck = f"/api/v1/courses/{course}/study"
+
+    def stream(**kwargs):
+        assert "用户本轮指定格式：小测" in kwargs["messages"][0]["content"]
+        yield "|题目|A|B|C|正解|解析|来源|\n|---|---|---|---|---|---|---|\n"
+        yield "|等价类划分属于？|黑盒|白盒|灰盒|A|黑盒测试方法|[1]|"
+
+    monkeypatch.setattr(chat, "stream_chat_completion", stream)
+    res = client.post(url + "/messages", headers=owner, json={"content": QUESTION, "mode": "quiz"})
+    item = dict(_sse_events(res.text))["done"]["items"][0]
+    assert item["source"]["document_id"] == doc["id"]
+    assert client.get(deck, headers=other).status_code == 404
+    path = deck + "/" + str(item["id"])
+    assert client.post(path, headers=other, json={"choice": 0}).status_code == 404
+    assert client.post(path, headers=owner, json={"remembered": True}).status_code == 422
+    assert not client.post(path, headers=owner, json={"choice": 1}).json()["mastered"]
+    assert client.get(deck, headers=owner).json()[0]["mastered"] is False
+    assert client.post(path, headers=owner, json={"choice": 0}).json()["mastered"]
+    assert client.get(url, headers=owner).json()["messages"][1]["items"][0]["mastered"]
+    assert client.delete(f"/api/v1/documents/{doc['id']}", headers=owner).status_code == 204
+    assert client.get(deck, headers=owner).json() == []
+
+
+def test_cards_require_mapped_sources():
+    from app.study import parse_study
+
+    card = "|问题|答案|来源|\n|---|---|---|\n|提问|回答|[1]|"
+    assert not parse_study(card, [])
+    assert parse_study(card, [{"index": 1}])[0]["correct"] is None
+    assert not parse_study(card + "\n内容", [{"index": 1}])
+
+
+def test_card_scope_follows_current_version(client, fake_models, monkeypatch):
+    from app.api import chat
+
+    owner = _register(client, "cards")
+    course = _create_course(client, owner)["id"]
+    other_course = _create_course(client, owner)["id"]
+    doc = _upload_markdown(client, owner, course).json()["id"]
+    _configure_model(client, owner)
+    conv = _create_conversation(client, owner, course)["id"]
+    url = f"/api/v1/conversations/{conv}"
+    deck = f"/api/v1/courses/{course}/study"
+    upload = f"/api/v1/courses/{course}/documents?previous_id={doc}"
+    file = {"file": ("软件测试.md", b"# update\nCurrent material only")}
+
+    def stream(**kwargs):
+        yield "|问题|答案|来源|\n|---|---|---|\n|提问|回答|[1]|"
+
+    monkeypatch.setattr(chat, "stream_chat_completion", stream)
+
+    def ask():
+        response = client.post(url + "/messages", headers=owner, json={"content": QUESTION})
+        return dict(_sse_events(response.text))["done"]["items"][0]
+
+    card = ask()
+    assert client.post(deck + f"/{card['id']}", headers=owner,
+                       json={"remembered": False}).json() == {"mastered": False}
+    assert client.post(f"/api/v1/courses/{other_course}/documents?previous_id={doc}",
+                       files=file, headers=owner).status_code == 404
+    assert client.post(upload, files=file, headers=owner).status_code == 202
+    assert client.get(deck, headers=owner).json() == []
+    assert ask()["source"]["document_version"] == 2
+    assert client.post(f"/api/v1/documents/{doc}/activate", headers=owner).status_code == 200
+    restored = client.get(deck, headers=owner).json()
+    assert len(restored) == 1 and restored[0]["mastered"] is False
+    assert ask()["source"]["document_version"] == 1

@@ -1,449 +1,244 @@
-import { useEffect, useRef, useState } from 'react'
-import type { ChangeEvent, KeyboardEvent, ReactNode } from 'react'
+import { Sculpture, useEntrance } from '../Motion'
+import { lazy, Suspense, memo, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import {
-  createConversation,
-  errorMessage,
-  getConversation,
-  getConversations,
-  getCourse,
-  getDocuments,
-  getModelSettings,
-  retryDocument,
-  streamMessage,
-  uploadDocument,
-} from '../api'
-import { formatBytes, formatDate } from '../format'
-import type {
-  Citation,
-  Conversation,
-  Course,
-  DocumentItem,
-  Message,
-  ModelSettings,
-} from '../types'
+import { ArrowUp, ArrowLeft, BookOpen, FileText, Layers, ListOrdered, MessageCircle, Plus, Sparkles, Square, Table2, ListChecks } from 'lucide-react'
+import { createConversation, errorMessage, getConversation, getConversations, getCourse, getModelSettings, streamMessage } from '../api'
+import type { Citation, Conversation, Course, Message, Mode } from '../types'
+import Documents from './Documents'
+import { Deck, Review, Source } from './Study'
+const Answer = lazy(() => import('./Answer'))
 
-const CITATION_RE = /(\[\d{1,3}\]|【\d{1,3}】)/g
+const modes = [
+  ['auto', '自动', Sparkles], ['compare', '对比', Table2], ['steps', '步骤', ListOrdered],
+  ['cards', '复习卡', Layers], ['quiz', '小测', ListChecks],
+] as const
 
-const STATUS_LABELS: Record<DocumentItem['status'], string> = {
-  processing: '处理中',
-  ready: '就绪',
-  failed: '失败',
-}
-
-function AnswerText({ text }: { text: string }) {
-  const parts: ReactNode[] = []
-  let lastIndex = 0
-  CITATION_RE.lastIndex = 0
-  let match: RegExpExecArray | null
-  while ((match = CITATION_RE.exec(text)) !== null) {
-    if (match.index > lastIndex) parts.push(text.slice(lastIndex, match.index))
-    parts.push(
-      <span className="inline-citation" key={`${match.index}-${match[0]}`}>
-        {match[0]}
-      </span>,
-    )
-    lastIndex = match.index + match[0].length
-  }
-  if (lastIndex < text.length) parts.push(text.slice(lastIndex))
-  return <>{parts}</>
-}
-
-function Citations({ citations }: { citations: Citation[] }) {
-  return (
-    <div className="citations">
-      <div className="citations-title">引用资料</div>
-      <ol className="citation-list">
-        {citations.map((citation) => (
-          <li className="citation" key={citation.index}>
-            <div className="citation-title">
-              [{citation.index}] {citation.document_title} · {citation.locator}
-            </div>
-            <div className="citation-snippet">{citation.snippet}</div>
-          </li>
-        ))}
-      </ol>
-    </div>
-  )
-}
-
-function MessageBubble({ message }: { message: Message }) {
-  const isUser = message.role === 'user'
-  return (
-    <div className={`message ${isUser ? 'message-user' : 'message-assistant'}`}>
-      <div className="message-role">{isUser ? '你' : '知忆'}</div>
-      <div className="message-bubble">
-        <div className="answer">{isUser ? message.content : <AnswerText text={message.content} />}</div>
-        {!isUser && message.pending && !message.content && (
-          <div className="typing">正在检索课程资料并生成回答…</div>
-        )}
-        {!isUser && message.citations.length > 0 && <Citations citations={message.citations} />}
-      </div>
-    </div>
-  )
-}
+const Bubble = memo(function Bubble({message, courseId}: {message: Message; courseId: number}) {
+  if (message.role === 'user') return <div className="question">{message.content}</div>
+  if (message.items?.length) return <Deck key={message.items.map(i => i.id).join(',')} items={message.items} courseId={courseId}/>
+  return <article className="answer">
+    <Suspense fallback={<div className="plain">{message.content}</div>}>
+      <Answer content={message.content} citations={message.citations}/>
+    </Suspense>
+    {message.citations.map(source => <Source key={source.index} source={source}/>)}
+  </article>
+})
 
 export default function CoursePage() {
-  const { courseId: rawCourseId } = useParams<{ courseId: string }>()
-  const courseId = Number(rawCourseId)
-  const [course, setCourse] = useState<Course | null>(null)
-  const [documents, setDocuments] = useState<DocumentItem[]>([])
-  const [conversations, setConversations] = useState<Conversation[]>([])
-  const [activeConversationId, setActiveConversationId] = useState<number | null>(null)
+  const id = Number(useParams().courseId)
+  return <Workspace key={id} courseId={id}/>
+}
+
+function Workspace({courseId}: {courseId: number}) {
+  const [course, setCourse] = useState<Course>()
+  const [configured, setConfigured] = useState(false)
+  const [threads, setThreads] = useState<Conversation[]>([])
+  const [active, setActive] = useState<number>()
   const [messages, setMessages] = useState<Message[]>([])
-  const [modelSettings, setModelSettings] = useState<ModelSettings | null>(null)
+  const [panel, setPanel] = useState<'chat' | 'documents' | 'review'>('chat')
   const [loading, setLoading] = useState(true)
-  const [pageError, setPageError] = useState('')
-  const [docsError, setDocsError] = useState('')
-  const [chatError, setChatError] = useState('')
-  const [uploading, setUploading] = useState(false)
-  const [streaming, setStreaming] = useState(false)
+  const [error, setError] = useState('')
   const [input, setInput] = useState('')
-  const messagesRef = useRef<HTMLDivElement>(null)
+  const [mode, setMode] = useState<Mode>('auto')
+  const [streaming, setStreaming] = useState(false)
+  const controller = useRef<AbortController | null>(null)
+  const liveText = useRef<HTMLDivElement>(null)
+  const scroll = useRef<HTMLDivElement>(null)
+  const follow = useRef(true)
+  const composer = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
-    if (!Number.isFinite(courseId) || courseId <= 0) {
-      setPageError('课程不存在')
-      setLoading(false)
-      return
-    }
-    let cancelled = false
-    ;(async () => {
+    let live = true
+    async function initialize() {
       try {
-        const [courseData, documentsData, conversationsData, modelData] = await Promise.all([
-          getCourse(courseId),
-          getDocuments(courseId),
-          getConversations(courseId),
-          getModelSettings(),
-        ])
-        if (cancelled) return
-        setCourse(courseData)
-        setDocuments(documentsData)
-        setConversations(conversationsData)
-        setModelSettings(modelData)
-        if (conversationsData.length > 0) {
-          const detail = await getConversation(conversationsData[0].id)
-          if (cancelled) return
-          setActiveConversationId(detail.id)
-          setMessages(detail.messages ?? [])
-        }
-      } catch (err) {
-        if (!cancelled) setPageError(errorMessage(err))
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
-    })()
-    return () => {
-      cancelled = true
+        const [info, list, model] = await Promise.all([getCourse(courseId), getConversations(courseId), getModelSettings()])
+        if (!live) return
+        setCourse(info)
+        setThreads(list)
+        setConfigured(model.configured)
+        if (list.length) {
+          const detail = await getConversation(list[0].id)
+          if (live) { setActive(detail.id); setMessages(detail.messages) }
+        } else setPanel('documents')
+      } catch (e) { if (live) setError(errorMessage(e)) }
+      finally { if (live) setLoading(false) }
     }
+    void initialize()
+    return () => { live = false; controller.current?.abort() }
   }, [courseId])
 
-  const hasProcessing = documents.some((document) => document.status === 'processing')
+  function bottom() {
+    const el = scroll.current
+    if (el && follow.current) el.scrollTop = el.scrollHeight
+  }
+  useEffect(bottom, [messages, streaming, panel])
 
-  useEffect(() => {
-    if (!hasProcessing) return
-    const timer = window.setInterval(() => {
-      getDocuments(courseId).then(setDocuments).catch(() => undefined)
-    }, 1500)
-    return () => window.clearInterval(timer)
-  }, [courseId, hasProcessing])
-
-  const lastMessage = messages[messages.length - 1]
-  useEffect(() => {
-    const element = messagesRef.current
-    if (element) element.scrollTop = element.scrollHeight
-  }, [messages, lastMessage?.content])
-
-  async function handleUpload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    setUploading(true)
-    setDocsError('')
-    try {
-      const created = await uploadDocument(courseId, file)
-      setDocuments((previous) => [created, ...previous])
-    } catch (err) {
-      setDocsError(errorMessage(err))
-    } finally {
-      setUploading(false)
+  async function showChat(next: 'chat' | 'documents') {
+    if (panel === 'review' && active) {
+      setLoading(true)
+      try {
+        const detail = await getConversation(active)
+        setMessages(detail.messages)
+      } catch (e) { setError(errorMessage(e)) }
+      finally { setLoading(false) }
     }
+    setPanel(next)
   }
 
-  async function handleRetry(documentId: number) {
-    setDocsError('')
-    try {
-      const updated = await retryDocument(documentId)
-      setDocuments((previous) =>
-        previous.map((document) => (document.id === updated.id ? updated : document)),
-      )
-    } catch (err) {
-      setDocsError(errorMessage(err))
-    }
+  function removePractice(ids: number[]) {
+    setMessages(old => old.map(message => {
+      if (!message.items?.some(item => ids.includes(item.source.document_id))) return message
+      return { ...message, items: message.items.filter(item => !ids.includes(item.source.document_id)) }
+    }))
   }
 
-  async function handleNewConversation() {
-    if (streaming) return
-    setChatError('')
+  async function select(id?: number) {
+    if (loading || streaming) return
+    setLoading(true)
+    setError('')
     try {
-      const created = await createConversation(courseId)
-      setConversations((previous) => [created, ...previous])
-      setActiveConversationId(created.id)
-      setMessages([])
-    } catch (err) {
-      setChatError(errorMessage(err))
-    }
+      const detail = id ? await getConversation(id) : undefined
+      follow.current = true
+      setActive(id)
+      setMessages(detail?.messages ?? [])
+      setPanel('chat')
+      setInput('')
+      setMode('auto')
+    } catch (e) { setError(errorMessage(e)) }
+    finally { setLoading(false) }
   }
 
-  async function handleSelectConversation(event: ChangeEvent<HTMLSelectElement>) {
-    const value = event.target.value
-    if (!value) return
-    setChatError('')
-    try {
-      const detail = await getConversation(Number(value))
-      setActiveConversationId(detail.id)
-      setMessages(detail.messages ?? [])
-    } catch (err) {
-      setChatError(errorMessage(err))
-    }
-  }
-
-  async function handleSend() {
-    const content = input.trim()
-    if (!content || streaming || !course || !modelSettings?.configured) return
-    setChatError('')
+  async function send() {
+    const question = input.trim()
+    if (!question || loading || controller.current || !configured) return
+    const abort = new AbortController()
+    controller.current = abort
     setStreaming(true)
     setInput('')
-    let targetConversationId: number | null = activeConversationId
+    setError('')
+    follow.current = true
+    const user: Message = {id: 'user-' + Date.now(), role: 'user', content: question, citations: []}
+    setMessages(old => [...old, user])
+    let answer = ''
+    let citations: Citation[] = []
+    let frame = 0
+    let painted = 0
+    let study = false
+    let done = false
+    let id = active
+    function paint() {
+      frame = 0
+      if (!liveText.current) return
+      if (!study && painted < 128) study = /^\s*\|?\s*(问题|题目)\s*\|/.test(answer)
+      if (study) {
+        // A complete row can preview a question without revealing the answer.
+        const rows = answer.split('\n').slice(2)
+        const questions = rows.flatMap(row => {
+          const parts = row.trim().replace(/^\|/, '').split('|')
+          return parts.length > 1 && parts[0].trim() ? [parts[0].trim()] : []
+        })
+        liveText.current.textContent = questions.map((q, i) => (i + 1) + '. ' + q).join('\n') || '正在整理练习…'
+      } else {
+        const node = liveText.current.firstChild
+        if (node instanceof Text) node.appendData(answer.slice(painted))
+        else liveText.current.textContent = answer
+      }
+      painted = answer.length
+      bottom()
+    }
     try {
-      if (targetConversationId === null) {
+      if (!id) {
         const created = await createConversation(courseId)
-        targetConversationId = created.id
-        setActiveConversationId(created.id)
-        setConversations((previous) => [created, ...previous])
+        if (abort.signal.aborted) throw new Error()
+        id = created.id
+        setActive(id)
+        setThreads(old => [created, ...old])
       }
-      const assistantKey = `local-assistant-${Date.now()}`
-      const optimisticUser: Message = {
-        id: `local-user-${Date.now()}`,
-        role: 'user',
-        content,
-        citations: [],
-      }
-      const optimisticAssistant: Message = {
-        id: assistantKey,
-        role: 'assistant',
-        content: '',
-        citations: [],
-        pending: true,
-      }
-      setMessages((previous) => [...previous, optimisticUser, optimisticAssistant])
-      await streamMessage(targetConversationId, content, {
-        onToken: (delta) =>
-          setMessages((previous) =>
-            previous.map((message) =>
-              message.id === assistantKey
-                ? { ...message, content: message.content + delta }
-                : message,
-            ),
-          ),
-        onCitations: (citations) =>
-          setMessages((previous) =>
-            previous.map((message) =>
-              message.id === assistantKey ? { ...message, citations } : message,
-            ),
-          ),
-        onDone: (payload) =>
-          setMessages((previous) =>
-            previous.map((message) =>
-              message.id === assistantKey
-                ? { ...message, id: payload.message_id, pending: false }
-                : message,
-            ),
-          ),
-        onError: (message) => {
-          setChatError(message)
-          setMessages((previous) =>
-            previous.map((item) =>
-              item.id === assistantKey ? { ...item, pending: false } : item,
-            ),
-          )
+      await streamMessage(id, question, {
+        onToken(delta) {
+          answer += delta
+          if (!frame) frame = requestAnimationFrame(paint)
         },
-      })
-    } catch (err) {
-      setChatError(errorMessage(err))
-    } finally {
-      setStreaming(false)
-      if (targetConversationId !== null) {
-        try {
-          const [freshConversations, freshConversation] = await Promise.all([
-            getConversations(courseId),
-            getConversation(targetConversationId),
-          ])
-          setConversations(freshConversations)
-          setActiveConversationId(freshConversation.id)
-          setMessages(freshConversation.messages ?? [])
-        } catch {
-          // Keep the locally streamed messages if refreshing fails.
-        }
+        onCitations(rows) { citations = rows },
+        onDone(payload) {
+          done = true
+          cancelAnimationFrame(frame)
+          setMessages(old => [...old, {id: payload.message_id, content: answer, role: 'assistant', citations, items: payload.items}])
+          setStreaming(false)
+        },
+        onError(message) { throw new Error(message) },
+      }, mode, abort.signal)
+    } catch (e) {
+      if (!done) {
+        setError(abort.signal.aborted ? '已停止生成' : errorMessage(e))
+        setInput(question)
+        if (answer) setMessages(old => [...old, {id: 'assistant-' + Date.now(), role: 'assistant', content: answer, citations: []}])
+        else setMessages(old => old.filter(m => m.id !== user.id))
       }
+    } finally {
+      cancelAnimationFrame(frame)
+      controller.current = null
+      setStreaming(false)
+      requestAnimationFrame(() => composer.current?.focus({preventScroll: true}))
+      if (id) getConversations(courseId).then(list => {
+        if (!controller.current) setThreads(list)
+      }).catch(() => undefined)
     }
   }
 
-  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault()
-      void handleSend()
-    }
-  }
-
-  if (loading) {
-    return (
-      <div className="page">
-        <div className="loading">加载中…</div>
+  const root = useEntrance('.threads,.documents,.review', panel + loading)
+  if (!course) return <div className="loading">{error || '加载中…'}</div>
+  return <div ref={root} className={'workspace panel-' + panel}>
+    <aside>
+      <Link to="/" className="course-back"><ArrowLeft size={17}/>{course.title}</Link>
+      <div className="switcher">
+        <button aria-pressed={panel === 'chat'} disabled={loading} onClick={() => showChat('chat')}><MessageCircle/>会话</button>
+        <button aria-pressed={panel === 'documents'} disabled={loading} onClick={() => showChat('documents')}><FileText/>资料</button>
+        <button aria-pressed={panel === 'review'} disabled={loading || streaming} onClick={() => setPanel('review')}><BookOpen/>复习</button>
       </div>
-    )
-  }
-
-  if (pageError || !course) {
-    return (
-      <div className="page">
-        <div className="banner banner-error">{pageError || '课程不存在'}</div>
-        <Link className="btn btn-secondary" to="/">返回课程列表</Link>
-      </div>
-    )
-  }
-
-  return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <Link className="back-link" to="/">← 返回课程列表</Link>
-          <h1 className="page-title">{course.title}</h1>
-          {course.description && <p className="page-subtitle">{course.description}</p>}
+      {panel === 'documents' ? <Documents courseId={courseId} onDelete={removePractice}/> : <div className="threads">
+        <button className="btn btn-secondary btn-block" disabled={loading || streaming} onClick={() => select()}><Plus size={17}/>新会话</button>
+        {threads.map(t => <button className="thread" disabled={loading || streaming} key={t.id} title={t.title}
+          aria-current={active === t.id && panel === 'chat'} onClick={() => select(t.id)}>{t.title}</button>)}
+      </div>}
+    </aside>
+    {panel === 'review' ? <Review courseId={courseId}/> :
+      <section className="chat">
+        <div className="chat-heading">{threads.find(t => t.id === active)?.title ?? '新会话'}</div>
+        <div className="scroll" ref={scroll} onScroll={e => {
+          const el = e.currentTarget
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72
+        }}>
+          <div className="transcript">
+            {!messages.length && !loading && <div className="welcome">
+              <Sculpture variant={courseId % 4} small/><h1>{course.title}</h1>
+              {course.description && <p>{course.description}</p>}
+            </div>}
+            {messages.map(message => <Bubble key={message.id} courseId={courseId} message={message}/>)}
+            {streaming && <div ref={liveText} className="stream" aria-label="生成中"/>}
+          </div>
         </div>
-        <Link className="btn btn-secondary" to="/settings">模型设置</Link>
-      </div>
-      {!modelSettings?.configured && (
-        <div className="banner banner-warning">
-          尚未配置对话模型。请先到 <Link to="/settings">模型设置</Link> 填写 OpenAI 兼容接口、模型和 API Key。
-        </div>
-      )}
-      <div className="course-layout">
-        <section className="panel doc-panel">
-          <div className="panel-header">
-            <div>
-              <h2 className="panel-title">课程资料</h2>
-              <p className="muted small">支持 PDF、Markdown、PPTX、DOCX</p>
-            </div>
-            <label className={`btn btn-primary upload-button${uploading ? ' disabled' : ''}`}>
-              {uploading ? '上传中…' : '上传文档'}
-              <input
-                type="file"
-                accept=".pdf,.md,.markdown,.docx,.pptx"
-                onChange={handleUpload}
-                disabled={uploading}
-              />
-            </label>
-          </div>
-          {docsError && <div className="banner banner-error">{docsError}</div>}
-          <div className="doc-list">
-            {documents.length === 0 ? (
-              <div className="empty-state">还没有上传文档。上传后会显示解析状态。</div>
-            ) : (
-              documents.map((document) => (
-                <div className="doc-item" key={document.id}>
-                  <div className="doc-top">
-                    <div className="doc-name" title={document.filename}>
-                      {document.filename}
-                    </div>
-                    <span className={`status status-${document.status}`}>
-                      {STATUS_LABELS[document.status]}
-                    </span>
-                  </div>
-                  <div className="doc-meta">
-                    {formatBytes(document.size_bytes)} · 上传于 {formatDate(document.created_at)}
-                    {document.status === 'ready' && ` · ${document.chunk_count} 个片段`}
-                  </div>
-                  {document.status === 'failed' && (
-                    <div className="doc-error">
-                      <span>{document.error ?? '处理失败'}</span>
-                      <button
-                        className="btn btn-ghost btn-small"
-                        type="button"
-                        onClick={() => void handleRetry(document.id)}
-                      >
-                        重试
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-        <section className="panel chat-panel">
-          <div className="panel-header chat-header">
-            <h2 className="panel-title">课程问答</h2>
-            <div className="chat-toolbar">
-              <select
-                className="select"
-                value={activeConversationId ? String(activeConversationId) : ''}
-                onChange={handleSelectConversation}
-                disabled={streaming}
-                aria-label="选择会话"
-              >
-                {conversations.length === 0 && <option value="">暂无会话</option>}
-                {conversations.map((conversation) => (
-                  <option key={conversation.id} value={conversation.id}>
-                    {conversation.title}
-                  </option>
-                ))}
-              </select>
-              <button
-                className="btn btn-secondary"
-                type="button"
-                onClick={() => void handleNewConversation()}
-                disabled={streaming}
-              >
-                新建会话
-              </button>
-            </div>
-          </div>
-          {chatError && <div className="banner banner-error">{chatError}</div>}
-          <div className="messages" ref={messagesRef}>
-            {messages.length === 0 ? (
-              <div className="empty-state">
-                还没有消息。输入问题开始提问；回答会引用当前课程中已就绪的资料。
-              </div>
-            ) : (
-              messages.map((message) => <MessageBubble key={message.id} message={message} />)
-            )}
-          </div>
+        <div className="dock">
+          {error && <div role="alert" className="banner banner-error">{error}</div>}
+          {!configured ? <Link className="btn btn-primary" to="/settings">配置对话模型</Link> :
           <div className="composer">
-            <textarea
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              onKeyDown={handleComposerKeyDown}
-              disabled={!modelSettings?.configured || streaming}
-              placeholder={modelSettings?.configured ? '输入问题，Enter 发送，Shift+Enter 换行' : '请先在模型设置中配置对话模型'}
-              rows={3}
-              maxLength={4000}
-            />
-            <button
-              className="btn btn-primary"
-              type="button"
-              onClick={() => void handleSend()}
-              disabled={streaming || !modelSettings?.configured || !input.trim()}
-            >
-              {streaming ? '回答中…' : '发送'}
-            </button>
-          </div>
-          <div className="muted small composer-hint">
-            回答只基于当前课程中已就绪的资料。对话完成后会在后台提炼长期记忆，可在{' '}
-            <Link to="/memory">记忆</Link> 页查看或关闭。
-          </div>
-        </section>
-      </div>
-    </div>
-  )
+            <textarea rows={2} ref={composer} aria-label="课程问题" maxLength={4000} disabled={loading || streaming}
+              placeholder={mode === 'auto' ? '问一个课程问题…' : '输入学习主题…'} value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  void send()
+                }
+              }}/>
+            <div className="tools">
+              {modes.map(([key, name, Icon]) => <button key={key} aria-pressed={mode === key} disabled={streaming}
+                onClick={() => { setMode(key); composer.current?.focus() }}><Icon/>{name}</button>)}
+              {streaming ? <button className="send" aria-label="停止生成" onClick={() => controller.current?.abort()}><Square size={16}/></button> :
+                <button className="send" aria-label="发送" disabled={loading || !input.trim()} onClick={send}><ArrowUp/></button>}
+            </div>
+          </div>}
+        </div>
+      </section>}
+  </div>
 }

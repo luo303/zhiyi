@@ -1,3 +1,5 @@
+import { RefreshCw, Fingerprint, AudioLines, Plus } from 'lucide-react'
+import { useEntrance } from '../Motion'
 import { useEffect, useState } from 'react'
 import {
   createMemory,
@@ -41,12 +43,6 @@ const ACTION_LABELS: Record<MemoryCandidate['action'], string> = {
 const CERTAINTY_LABELS: Record<MemoryCandidate['certainty'], string> = {
   explicit: '用户明确表达',
   inferred: '模型推断',
-}
-
-const MODE_HELP: Record<MemoryMode, string> = {
-  auto: '对话完成后会在后台提炼：你明确说出的新信息可自动保存；修改和推断会进入待确认。',
-  suggest: '只把提炼结果放进待确认，你确认后才会进入长期记忆。',
-  off: '关闭长期记忆：不提炼、不注入，已保存的记忆仍保留，可稍后重新开启。',
 }
 
 function categoryClass(category: MemoryCategory): string {
@@ -250,48 +246,44 @@ export default function MemoryPage() {
     }
   }
 
+  const page = useEntrance('.memory-facet,.memory-card,.empty-state', tab + loading)
   if (loading) return <div className="page"><div className="loading">加载中…</div></div>
 
   return (
-    <div className="page memory-page">
+    <div className="page memory-page" ref={page}>
       <div className="page-head">
         <div>
           <h1 className="page-title">长期记忆</h1>
-          <p className="page-subtitle">
-            知忆会从你已完成的对话中提炼跨会话记忆，并在后续对话中用于理解你的背景、偏好和习惯。
-            提炼会使用你在“模型设置”中配置的对话模型，记忆向量由平台内置 Embedding 生成。
-          </p>
         </div>
         <div className="memory-mode">
           <label className="field">
-            <span>记忆模式</span>
             <select
-              className="select"
+              className="select" aria-label="记忆模式"
               value={mode}
               onChange={(event) => void handleModeChange(event.target.value as MemoryMode)}
               disabled={busy === 'mode'}
             >
-              <option value="auto">自动保存明确信息</option>
-              <option value="suggest">只生成待确认</option>
-              <option value="off">关闭</option>
+              <option value="auto">自动保存</option>
+              <option value="suggest">仅待确认</option>
+              <option value="off">记忆已关闭</option>
             </select>
           </label>
           <button
-            className="btn btn-secondary"
+            className="btn btn-secondary" aria-label="刷新"
             type="button"
             onClick={() => void loadData()}
             disabled={busy !== null}
           >
-            刷新
+            <RefreshCw/>
           </button>
         </div>
       </div>
-      <p className="muted small memory-mode-help">{MODE_HELP[mode]}</p>
       {error && <div className="banner banner-error">{error}</div>}
       <section className="panel memory-tabs-panel">
-        <div className="tabs" role="tablist">
+        <div className="tabs" aria-label="记忆视图">
           <button
             type="button"
+            aria-pressed={tab === 'profile'}
             className={tab === 'profile' ? 'tab active' : 'tab'}
             onClick={() => setTab('profile')}
           >
@@ -299,6 +291,7 @@ export default function MemoryPage() {
           </button>
           <button
             type="button"
+            aria-pressed={tab === 'all'}
             className={tab === 'all' ? 'tab active' : 'tab'}
             onClick={() => setTab('all')}
           >
@@ -306,6 +299,7 @@ export default function MemoryPage() {
           </button>
           <button
             type="button"
+            aria-pressed={tab === 'pending'}
             className={tab === 'pending' ? 'tab active' : 'tab'}
             onClick={() => setTab('pending')}
           >
@@ -315,14 +309,11 @@ export default function MemoryPage() {
 
         {tab === 'profile' && (
           <div>
-            <p className="muted small">
-              这里只展示跨课程通用且当前生效的记忆摘要；全部内容和历史在“全部记忆”中。
-            </p>
             <div className="memory-profile-grid">
               <div className="memory-facet">
-                <h3>关于你</h3>
+                <Fingerprint/><h3>关于你</h3>
                 {profile.facts.length === 0 ? (
-                  <p className="muted small">还没有稳定的个人背景信息。</p>
+                  <p className="muted small">暂无个人背景</p>
                 ) : (
                   <ul>
                     {profile.facts.map((item) => (
@@ -332,9 +323,9 @@ export default function MemoryPage() {
                 )}
               </div>
               <div className="memory-facet">
-                <h3>沟通与学习偏好</h3>
+                <AudioLines/><h3>沟通与学习偏好</h3>
                 {profile.behavior.length === 0 ? (
-                  <p className="muted small">还没有观察到的偏好或习惯。</p>
+                  <p className="muted small">暂无偏好记录</p>
                 ) : (
                   <ul>
                     {profile.behavior.map((item) => (
@@ -350,9 +341,6 @@ export default function MemoryPage() {
         {tab === 'all' && (
           <div>
             <div className="memory-tab-head">
-              <p className="muted small">
-                记忆会随对话自动更新；你可以手动添加、纠正、归档，修改会在下一次对话立即生效。
-              </p>
               <button
                 className="btn btn-primary"
                 type="button"
@@ -361,7 +349,7 @@ export default function MemoryPage() {
                   setError('')
                 }}
               >
-                {showCreate ? '取消新增' : '新增记忆'}
+                {!showCreate && <Plus/>}{showCreate ? '取消新增' : '新增记忆'}
               </button>
             </div>
             {showCreate && (
@@ -407,7 +395,7 @@ export default function MemoryPage() {
             <div className="memory-list">
               {memories.length === 0 ? (
                 <div className="empty-state">
-                  还没有记忆。完成几轮对话后会自动提炼，也可以手动添加。
+                  暂无记忆
                 </div>
               ) : (
                 memories.map((memory) => (
@@ -500,7 +488,7 @@ export default function MemoryPage() {
                           onClick={() => void handleToggleStatus(memory)}
                           disabled={busy !== null}
                         >
-                          {memory.status === 'active' ? '归档（不再使用）' : '恢复使用'}
+                          {memory.status === 'active' ? '归档' : '恢复使用'}
                         </button>
                         <button
                           className="btn btn-ghost btn-small"
@@ -530,9 +518,6 @@ export default function MemoryPage() {
 
         {tab === 'pending' && (
           <div>
-            <p className="muted small">
-              接受后才会生效；拒绝的候选不会进入长期记忆。你可以在“全部记忆”中继续修改。
-            </p>
             <div className="memory-list">
               {candidates.length === 0 ? (
                 <div className="empty-state">暂无待确认候选。</div>

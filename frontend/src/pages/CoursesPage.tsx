@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react'
+import { Plus, X, ArrowUpRight, Search, LayoutGrid, List } from 'lucide-react'
+import { useEffect, useState, useRef } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { createCourse, errorMessage, getCourses } from '../api'
-import { formatDate } from '../format'
+import { Sculpture, useEntrance } from '../Motion'
 import type { Course } from '../types'
 
 export default function CoursesPage() {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [query, setQuery] = useState('')
   const navigate = useNavigate()
   const [courses, setCourses] = useState<Course[]>([])
   const [loading, setLoading] = useState(true)
@@ -53,24 +56,39 @@ export default function CoursesPage() {
     }
   }
 
+  const [list, setList] = useState(() => localStorage.getItem('zhiyi-view') === 'list')
+  const page = useEntrance('.course-card, .first-course', loading + '-' + list)
+  const visible = courses.filter(c => (c.title + ' ' + c.description).toLowerCase().includes(query.trim().toLowerCase()))
   return (
-    <div className="page">
+    <div ref={page} className="page library">
       <div className="page-head">
-        <div>
-          <h1 className="page-title">课程</h1>
-          <p className="page-subtitle">上传课程资料，开始有依据的问答。</p>
-        </div>
+        <h1>我的课程</h1>
+        <button className="btn btn-primary" onClick={() => dialog.current?.showModal()}><Plus/>新建课程</button>
       </div>
-      <section className="panel create-card">
-        <h2 className="panel-title">新建课程</h2>
-        <form className="course-form" onSubmit={handleCreate}>
+      {!!courses.length && <div className="library-tools">
+        <label className="search"><Search/>
+          <input type="search" aria-label="搜索课程" placeholder="搜索课程" value={query} onChange={e => setQuery(e.target.value)}/>
+        </label>
+        <div className="segmented">
+          {[LayoutGrid,List].map((Icon,i) => <button key={i} aria-pressed={list === !!i}
+            aria-label={i ? '列表视图' : '画廊视图'} onClick={() => {
+              setList(!!i)
+              localStorage.setItem('zhiyi-view', i ? 'list' : 'grid')
+            }}><Icon/></button>)}
+        </div>
+      </div>}
+      <dialog aria-label="新建课程" ref={dialog} onClose={() => setError('')}>
+        <div className="page-head"><h2 className="panel-title">新建课程</h2>
+          <button aria-label="关闭" onClick={() => dialog.current?.close()}><X size={19}/></button>
+        </div>
+        <form className="form" onSubmit={handleCreate}>
           <label className="field">
             <span>课程名称</span>
             <input
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               maxLength={100}
-              placeholder="例如：软件测试"
+              autoFocus
               required
             />
           </label>
@@ -80,7 +98,6 @@ export default function CoursesPage() {
               value={description}
               onChange={(event) => setDescription(event.target.value)}
               maxLength={500}
-              placeholder="一句话说明这门课"
             />
           </label>
           <button className="btn btn-primary" type="submit" disabled={creating}>
@@ -88,22 +105,24 @@ export default function CoursesPage() {
           </button>
         </form>
         {error && <div className="banner banner-error">{error}</div>}
-      </section>
-      {loading ? (
-        <div className="loading">加载中…</div>
-      ) : courses.length === 0 ? (
-        <div className="empty-state panel">还没有课程。先创建一门课程，再上传课件。</div>
-      ) : (
-        <div className="course-grid">
-          {courses.map((course) => (
+      </dialog>
+      {error && !dialog.current?.open && <div role="alert">{error}</div>}
+      {loading ? <div className="loading">加载中…</div> :
+        <div className={list ? 'course-list' : 'course-grid'}>
+          {visible.map(course => (
             <Link className="course-card" key={course.id} to={`/courses/${course.id}`}>
-              <div className="course-card-title">{course.title}</div>
-              <div className="course-card-desc">{course.description || '暂无简介'}</div>
-              <div className="course-card-meta">创建于 {formatDate(course.created_at)}</div>
+              <div className="cover"><Sculpture variant={course.id % 4} small/></div>
+              <div className="card-text"><strong>{course.title}</strong>
+                {course.description && <p>{course.description}</p>}
+              </div>
+              <ArrowUpRight/>
             </Link>
           ))}
-        </div>
-      )}
+          {!courses.length && !error && <button className="first-course" onClick={() => dialog.current?.showModal()}>
+            <Sculpture/><span><Plus/>创建第一门课程</span>
+          </button>}
+          {!!courses.length && !visible.length && <p>没有匹配的课程</p>}
+        </div>}
     </div>
   )
 }

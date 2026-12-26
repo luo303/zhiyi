@@ -1,3 +1,5 @@
+import { Box, Globe2, KeyRound, Check } from 'lucide-react'
+import { Sculpture, useEntrance } from '../Motion'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
@@ -69,6 +71,8 @@ export default function SettingsPage() {
   async function handleClear() {
     setError('')
     setNotice('')
+    if (!confirm('清除模型配置和已保存的密钥？')) return
+    setSaving(true)
     try {
       await clearModelSettings()
       setSettings({ configured: false, base_url: null, model: null, has_api_key: false })
@@ -78,41 +82,30 @@ export default function SettingsPage() {
       setNotice('配置已清除')
     } catch (err) {
       setError(errorMessage(err))
-    }
+    } finally { setSaving(false) }
   }
 
+  const root = useEntrance('.field, .button-row', loading)
   if (loading) return <div className="page"><div className="loading">加载中…</div></div>
 
   return (
-    <div className="page narrow-page">
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">模型设置</h1>
-          <p className="page-subtitle">配置你自己的 OpenAI 兼容对话模型（BYOK）。</p>
-        </div>
-      </div>
-      <section className="panel settings-card">
-        <div className="settings-status">
-          <span className={`status ${settings?.configured ? 'status-ready' : 'status-processing'}`}>
-            {settings?.configured ? '已配置' : '未配置'}
-          </span>
-          {settings?.configured && (
-            <span className="muted">
-              {settings.model} · API Key {settings.has_api_key ? '已保存' : '未保存'}
-            </span>
-          )}
-        </div>
+    <div className="split settings" ref={root}>
+      <Sculpture/>
+      <section className="form-sheet">
+        <header><h1>模型设置</h1>
+          {settings?.configured && <span className="connected">已配置</span>}
+        </header>
         <form className="form" onSubmit={handleSubmit}>
           <label className="field">
-            <span>接口地址</span>
+            <span>OpenAI 兼容接口</span><Globe2/>
             <input
               value={baseUrl}
               onChange={(event) => setBaseUrl(event.target.value)}
-              placeholder="https://example.com/v1 或 https://example.com/v1/chat/completions"
+              placeholder="https://example.com/v1"
             />
           </label>
           <label className="field">
-            <span>模型</span>
+            <span>模型名称</span><Box/>
             <input
               value={model}
               onChange={(event) => setModel(event.target.value)}
@@ -120,7 +113,7 @@ export default function SettingsPage() {
             />
           </label>
           <label className="field">
-            <span>API Key</span>
+            <span>API Key</span><KeyRound/>
             <input
               type="password"
               value={apiKey}
@@ -129,24 +122,15 @@ export default function SettingsPage() {
               placeholder={settings?.has_api_key ? '留空则保留已保存的 Key' : '请输入 API Key'}
             />
           </label>
-          <p className="muted small">
-            当前支持 OpenAI Chat Completions 协议（/chat/completions）。平台内置的 Embedding 模型由服务端配置，无需在这里填写。
-          </p>
-          <p className="muted small">
-            API Key 仅在服务端加密保存，接口不会回显。
-          </p>
-          <p className="muted small">
-            长期记忆提炼也会使用当前配置的模型（每轮回答后会在后台额外调用一次）。可在{' '}
-            <Link to="/memory">记忆</Link> 页切换“自动保存 / 仅待确认 / 关闭”。
-          </p>
+          <p className="muted small">开启 <Link to="/memory">记忆提炼</Link> 会额外调用此模型。</p>
           {error && <div className="banner banner-error">{error}</div>}
           {notice && <div className="banner banner-success">{notice}</div>}
           <div className="button-row">
-            <button className="btn btn-primary" type="submit" disabled={saving}>
+            <button className="btn btn-primary" type="submit" disabled={saving}><Check/>
               {saving ? '保存中…' : '保存配置'}
             </button>
             {settings?.configured && (
-              <button className="btn btn-ghost" type="button" onClick={handleClear}>
+              <button className="btn btn-ghost" type="button" disabled={saving} onClick={handleClear}>
                 清除配置
               </button>
             )}
