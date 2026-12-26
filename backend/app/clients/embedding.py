@@ -35,6 +35,8 @@ def embed_texts(texts: Sequence[str]) -> list[list[float]]:
         return []
     if any(not isinstance(text, str) or not text.strip() for text in texts):
         raise EmbeddingError("待向量化文本不能为空")
+    if not settings.embedding_api_key.get_secret_value().strip():
+        raise EmbeddingError("平台未配置 EMBEDDING_API_KEY")
     headers = {
         "Authorization": f"Bearer {settings.embedding_api_key.get_secret_value()}",
         "Content-Type": "application/json",
