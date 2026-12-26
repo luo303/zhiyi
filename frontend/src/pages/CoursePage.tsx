@@ -95,18 +95,33 @@ function Workspace({courseId}: {courseId: number}) {
     setInput('')
     setError('')
     follow.current = true
-    const user: Message = {id: crypto.randomUUID(), role: 'user', content: question, citations: []}
+    const user: Message = {id: 'user-' + Date.now(), role: 'user', content: question, citations: []}
     setMessages(old => [...old, user])
     let answer = ''
     let citations: Citation[] = []
     let frame = 0
+    let painted = 0
+    let study = false
     let done = false
     let id = active
     function paint() {
       frame = 0
       if (!liveText.current) return
-      const table = /(^|\n)\s*\|?\s*(问题|题目)\s*\|/.exec(answer)
-      liveText.current.textContent = table ? answer.slice(0, table.index) + '正在整理练习…' : answer
+      if (!study && painted < 128) study = /^\s*\|?\s*(问题|题目)\s*\|/.test(answer)
+      if (study) {
+        // A complete row can preview a question without revealing the answer.
+        const rows = answer.split('\n').slice(2)
+        const questions = rows.flatMap(row => {
+          const parts = row.trim().replace(/^\|/, '').split('|')
+          return parts.length > 1 && parts[0].trim() ? [parts[0].trim()] : []
+        })
+        liveText.current.textContent = questions.map((q, i) => (i + 1) + '. ' + q).join('\n') || '正在整理练习…'
+      } else {
+        const node = liveText.current.firstChild
+        if (node instanceof Text) node.appendData(answer.slice(painted))
+        else liveText.current.textContent = answer
+      }
+      painted = answer.length
       bottom()
     }
     try {
@@ -131,18 +146,18 @@ function Workspace({courseId}: {courseId: number}) {
         },
         onError(message) { throw new Error(message) },
       }, mode, abort.signal)
-      if (!done) throw new Error('连接中断，回答未完成')
     } catch (e) {
       if (!done) {
         setError(abort.signal.aborted ? '已停止生成' : errorMessage(e))
         setInput(question)
-        if (answer) setMessages(old => [...old, {id: crypto.randomUUID(), role: 'assistant', content: answer, citations: []}])
+        if (answer) setMessages(old => [...old, {id: 'assistant-' + Date.now(), role: 'assistant', content: answer, citations: []}])
         else setMessages(old => old.filter(m => m.id !== user.id))
       }
     } finally {
       cancelAnimationFrame(frame)
       controller.current = null
       setStreaming(false)
+      requestAnimationFrame(() => composer.current?.focus({preventScroll: true}))
       if (id) getConversations(courseId).then(list => {
         if (!controller.current) setThreads(list)
       }).catch(() => undefined)

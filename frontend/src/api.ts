@@ -202,7 +202,7 @@ export type StreamHandlers = {
   onError: (message: string) => void
 }
 
-function handleStreamBlock(block: string, handlers: StreamHandlers): void {
+function handleStreamBlock(block: string, handlers: StreamHandlers) {
   let eventName = 'message'
   let data = ''
   for (const line of block.split('\n')) {
@@ -217,7 +217,10 @@ function handleStreamBlock(block: string, handlers: StreamHandlers): void {
   const payload = JSON.parse(data)
   if (eventName === 'token') handlers.onToken(payload.delta)
   else if (eventName === 'citations') handlers.onCitations(payload.citations ?? [])
-  else if (eventName === 'done') handlers.onDone(payload)
+  else if (eventName === 'done') {
+    handlers.onDone(payload)
+    return true
+  }
   else if (eventName === 'error') handlers.onError(payload.message ?? '对话处理失败')
 }
 
@@ -259,11 +262,16 @@ export async function streamMessage(
     while (boundary !== -1) {
       const block = buffer.slice(0, boundary)
       buffer = buffer.slice(boundary + 2)
-      if (block.trim()) handleStreamBlock(block, handlers)
+      if (block.trim() && handleStreamBlock(block, handlers)) {
+        reader.releaseLock()
+        return
+      }
       boundary = buffer.indexOf('\n\n')
     }
   }
-  if (buffer.trim()) handleStreamBlock(buffer, handlers)
+  buffer += decoder.decode()
+  if (buffer.trim() && handleStreamBlock(buffer, handlers)) return
+  throw new ApiError('连接中断，回答未完成', 0)
 }
 
 export function getMemories(): Promise<MemoryItem[]> {
