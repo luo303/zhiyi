@@ -16,7 +16,7 @@ const Bubble = memo(function Bubble({message, courseId}: {message: Message; cour
   if (message.role === 'user') return <div className="question">{message.content}</div>
   if (message.items?.length) return <Deck items={message.items} courseId={courseId}/>
   return <article className="answer">
-    <Answer content={message.content}/>
+    <Answer content={message.content} citations={message.citations}/>
     {message.citations.map(source => <Source key={source.index} source={source}/>)}
   </article>
 })

@@ -117,6 +117,7 @@ def test_mvp_flow_with_hybrid_chat_and_citations(client, fake_models) -> None:
     assert "[1]" in answer
     assert citations
     assert citations[0]["document_title"] == "软件测试.md"
+    assert citations[0]["document_version"] == 1
     assert citations[0]["locator"].startswith("章节：")
     assert citations[0]["chunk_id"] > 0
     assert any(event == "done" for event, _ in events)

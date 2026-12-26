@@ -1,8 +1,8 @@
 import json
 import logging
 import re
-from typing import Literal
 from collections.abc import Iterator
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from fastapi.responses import StreamingResponse
@@ -25,7 +25,6 @@ from app.core.security import SecretDecryptionError, decrypt_secret
 from app.db.connection import connect
 from app.memory import service as memory_service
 from app.memory.extraction import extract_memories_for_conversation
-
 from app.study import FORMAT_RULES, load_study, save_study
 
 logger = logging.getLogger(__name__)
@@ -145,7 +144,8 @@ def _extract_citations(answer: str, contexts: list[dict]) -> list[dict]:
                 "locator": context["locator"],
                 "page": context.get("page"),
                 "slide": context.get("slide"),
-                "snippet": context["content"][:160],
+                "document_version": context.get("document_version"),
+                "snippet": context["content"],
             }
         )
     return citations
@@ -288,13 +288,14 @@ def send_message(
         ).fetchall()
         ready_rows = conn.execute(
             """
-            SELECT id FROM documents
+            SELECT id, version FROM documents
             WHERE course_id = %s AND is_current AND status = 'ready' ORDER BY id
             """,
             (conversation["course_id"],),
         ).fetchall()
     history = list(reversed(history_rows))
-    ready_document_ids = [row["id"] for row in ready_rows]
+    versions = {row['id']: row['version'] for row in ready_rows}
+    ready_document_ids = list(versions)
 
     contexts: list[dict] = []
     query_vector: list[float] | None = None
@@ -309,6 +310,8 @@ def send_message(
                 candidate_k=settings.retrieval_candidate_k,
                 top_k=settings.retrieval_top_k,
             )
+            for context in contexts:
+                context["document_version"] = versions[context["document_id"]]
         except (EmbeddingError, SearchError) as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from None
 

@@ -1,5 +1,6 @@
 import { Children, isValidElement, useState } from 'react'
 import type { ReactNode } from 'react'
+import type { Citation } from '../types'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
@@ -28,8 +29,31 @@ function Comparison({children}: {children?: ReactNode}) {
   </table></div>
 }
 
-export default function Answer({content}: {content: string}) {
+export default function Answer({content, citations}: {content: string; citations: Citation[]}) {
+  function inline(children: ReactNode) {
+    return Children.map(children, child => {
+      if (typeof child !== 'string') return child
+      return child.split(/([\[【]\d{1,3}[\]】])/g).map((part, i) => {
+        if (!(i % 2)) return part
+        const source = citations.find(c => c.index === Number(part.slice(1, -1)))
+        if (!source) return part
+        return <button className="reference" key={i} title={source.document_title}
+          aria-label={`查看引用 ${source.index}`} onClick={e => {
+            const details = e.currentTarget.closest('article')?.querySelector<HTMLDetailsElement>(
+              `details[data-source="${source.index}"]`)
+            if (details) {
+              details.open = true
+              details.querySelector('summary')?.focus()
+              details.scrollIntoView({block: 'nearest'})
+            }
+          }}>{source.index}</button>
+      })
+    })
+  }
   return <Markdown skipHtml remarkPlugins={[remarkGfm]} components={{
+    p: ({children}) => <p>{inline(children)}</p>,
+    li: ({children}) => <li>{inline(children)}</li>,
+    td: ({children}) => <td>{inline(children)}</td>,
     ol: Steps, table: Comparison, img: () => null, a: ({children}) => <>{children}</>,
   }}>{content}</Markdown>
 }

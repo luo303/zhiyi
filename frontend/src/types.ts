@@ -47,6 +47,7 @@ export type Citation = {
   chunk_id: number
   document_id: number
   document_title: string
+  document_version?: number
   locator: string
   page: number | null
   slide: number | null
