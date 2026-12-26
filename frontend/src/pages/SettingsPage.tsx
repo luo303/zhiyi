@@ -1,3 +1,5 @@
+import { Box, Globe2, KeyRound, Check } from 'lucide-react'
+import { Sculpture, useEntrance } from '../Motion'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
@@ -70,6 +72,7 @@ export default function SettingsPage() {
     setError('')
     setNotice('')
     if (!confirm('清除模型配置和已保存的密钥？')) return
+    setSaving(true)
     try {
       await clearModelSettings()
       setSettings({ configured: false, base_url: null, model: null, has_api_key: false })
@@ -79,22 +82,22 @@ export default function SettingsPage() {
       setNotice('配置已清除')
     } catch (err) {
       setError(errorMessage(err))
-    }
+    } finally { setSaving(false) }
   }
 
+  const root = useEntrance('.field, .button-row', loading)
   if (loading) return <div className="page"><div className="loading">加载中…</div></div>
 
   return (
-    <div className="page narrow-page">
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">模型设置</h1>
-        </div>
-      </div>
-      <section className="panel settings-card">
+    <div className="split settings" ref={root}>
+      <Sculpture/>
+      <section className="form-sheet">
+        <header><h1>模型设置</h1>
+          {settings?.configured && <span className="connected">已配置</span>}
+        </header>
         <form className="form" onSubmit={handleSubmit}>
           <label className="field">
-            <span>OpenAI 兼容接口</span>
+            <span>OpenAI 兼容接口</span><Globe2/>
             <input
               value={baseUrl}
               onChange={(event) => setBaseUrl(event.target.value)}
@@ -102,7 +105,7 @@ export default function SettingsPage() {
             />
           </label>
           <label className="field">
-            <span>模型</span>
+            <span>模型名称</span><Box/>
             <input
               value={model}
               onChange={(event) => setModel(event.target.value)}
@@ -110,7 +113,7 @@ export default function SettingsPage() {
             />
           </label>
           <label className="field">
-            <span>API Key</span>
+            <span>API Key</span><KeyRound/>
             <input
               type="password"
               value={apiKey}
@@ -119,15 +122,15 @@ export default function SettingsPage() {
               placeholder={settings?.has_api_key ? '留空则保留已保存的 Key' : '请输入 API Key'}
             />
           </label>
-          <p className="muted small">开启<Link to="/memory">记忆提炼</Link>会额外调用此模型。</p>
+          <p className="muted small">开启 <Link to="/memory">记忆提炼</Link> 会额外调用此模型。</p>
           {error && <div className="banner banner-error">{error}</div>}
           {notice && <div className="banner banner-success">{notice}</div>}
           <div className="button-row">
-            <button className="btn btn-primary" type="submit" disabled={saving}>
+            <button className="btn btn-primary" type="submit" disabled={saving}><Check/>
               {saving ? '保存中…' : '保存配置'}
             </button>
             {settings?.configured && (
-              <button className="btn btn-ghost" type="button" onClick={handleClear}>
+              <button className="btn btn-ghost" type="button" disabled={saving} onClick={handleClear}>
                 清除配置
               </button>
             )}

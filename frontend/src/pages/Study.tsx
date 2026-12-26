@@ -1,3 +1,4 @@
+import { useEntrance } from '../Motion'
 import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, RotateCw, Library } from 'lucide-react'
 import { attempt, errorMessage, getStudy } from '../api'
@@ -41,7 +42,16 @@ export function Deck({ items, courseId }: {items: StudyItem[]; courseId: number}
     finally { setBusy(false) }
   }
 
-  return <section className="deck">
+  const root = useEntrance('h3,.option', String(index))
+  useEffect(() => {
+    if (!flipped && selected === undefined) return
+    const footer = root.current?.querySelector('footer')
+    footer?.scrollIntoView({
+      block: 'nearest',
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    })
+  }, [root, flipped, selected])
+  return <div ref={root} className={flipped ? "deck flipped" : "deck"}>
     <header><strong>{quiz ? '单选小测' : '复习卡'}</strong>
       <span>已掌握 {results.filter(Boolean).length} / {items.length}</span></header>
     <progress value={results.filter(Boolean).length} max={items.length}/>
@@ -52,7 +62,7 @@ export function Deck({ items, courseId }: {items: StudyItem[]; courseId: number}
         <b>{'ABC'[i]}</b>{option}
       </button>) : !flipped &&
         <button className="btn btn-secondary" onClick={() => setFlipped(true)}><RotateCw size={16}/>翻看答案</button>}
-    {(flipped || selected !== undefined) && <div className="explanation">
+    {(flipped || selected !== undefined) && <div className="explanation" role="status">
       {quiz && <b>{selected === item.correct ? '答对了' : '正确答案 ' + 'ABC'[item.correct!]} · </b>}
       {item.answer}
       <Source source={item.source}/>
@@ -70,7 +80,7 @@ export function Deck({ items, courseId }: {items: StudyItem[]; courseId: number}
         <button aria-label="下一题" disabled={busy} onClick={() => move(index + 1)}><ChevronRight/></button> :
         <button aria-label="从头练习" disabled={busy} onClick={() => move(0)}><RotateCw/></button>}
     </footer>
-  </section>
+  </div>
 }
 
 export function Review({courseId}: {courseId: number}) {

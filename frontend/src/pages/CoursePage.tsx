@@ -1,11 +1,12 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { Sculpture, useEntrance } from '../Motion'
+import { lazy, Suspense, memo, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowUp, ArrowLeft, BookOpen, FileText, Layers, ListOrdered, MessageCircle, Plus, Sparkles, Square, Table2, ListChecks } from 'lucide-react'
 import { createConversation, errorMessage, getConversation, getConversations, getCourse, getModelSettings, streamMessage } from '../api'
 import type { Citation, Conversation, Course, Message, Mode } from '../types'
 import Documents from './Documents'
 import { Deck, Review, Source } from './Study'
-import Answer from './Answer'
+const Answer = lazy(() => import('./Answer'))
 
 const modes = [
   ['auto', '自动', Sparkles], ['compare', '对比', Table2], ['steps', '步骤', ListOrdered],
@@ -16,7 +17,9 @@ const Bubble = memo(function Bubble({message, courseId}: {message: Message; cour
   if (message.role === 'user') return <div className="question">{message.content}</div>
   if (message.items?.length) return <Deck key={message.items.map(i => i.id).join(',')} items={message.items} courseId={courseId}/>
   return <article className="answer">
-    <Answer content={message.content} citations={message.citations}/>
+    <Suspense fallback={<div className="plain">{message.content}</div>}>
+      <Answer content={message.content} citations={message.citations}/>
+    </Suspense>
     {message.citations.map(source => <Source key={source.index} source={source}/>)}
   </article>
 })
@@ -183,8 +186,9 @@ function Workspace({courseId}: {courseId: number}) {
     }
   }
 
+  const root = useEntrance('.threads,.documents,.review', panel + loading)
   if (!course) return <div className="loading">{error || '加载中…'}</div>
-  return <div className={'workspace panel-' + panel}>
+  return <div ref={root} className={'workspace panel-' + panel}>
     <aside>
       <Link to="/" className="course-back"><ArrowLeft size={17}/>{course.title}</Link>
       <div className="switcher">
@@ -200,13 +204,14 @@ function Workspace({courseId}: {courseId: number}) {
     </aside>
     {panel === 'review' ? <Review courseId={courseId}/> :
       <section className="chat">
+        <div className="chat-heading">{threads.find(t => t.id === active)?.title ?? '新会话'}</div>
         <div className="scroll" ref={scroll} onScroll={e => {
           const el = e.currentTarget
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72
         }}>
           <div className="transcript">
             {!messages.length && !loading && <div className="welcome">
-              <BookOpen size={36}/><h1>{course.title}</h1>
+              <Sculpture variant={courseId % 4} small/><h1>{course.title}</h1>
               {course.description && <p>{course.description}</p>}
             </div>}
             {messages.map(message => <Bubble key={message.id} courseId={courseId} message={message}/>)}

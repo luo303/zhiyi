@@ -1,8 +1,9 @@
-import { Plus, X, ArrowUpRight, Search } from 'lucide-react'
+import { Plus, X, ArrowUpRight, Search, LayoutGrid, List } from 'lucide-react'
 import { useEffect, useState, useRef } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { createCourse, errorMessage, getCourses } from '../api'
+import { Sculpture, useEntrance } from '../Motion'
 import type { Course } from '../types'
 
 export default function CoursesPage() {
@@ -55,18 +56,27 @@ export default function CoursesPage() {
     }
   }
 
+  const [list, setList] = useState(() => localStorage.getItem('zhiyi-view') === 'list')
+  const page = useEntrance('.course-card, .first-course', loading + '-' + list)
   const visible = courses.filter(c => (c.title + ' ' + c.description).toLowerCase().includes(query.trim().toLowerCase()))
   return (
-    <div className="page">
+    <div ref={page} className="page library">
       <div className="page-head">
-        <h1 className="page-title">我的课程</h1>
-        <div className="button-row">
-          {courses.length > 3 && <label className="search"><Search size={16}/>
-            <input type="search" aria-label="搜索课程" placeholder="搜索课程" value={query} onChange={e => setQuery(e.target.value)}/>
-          </label>}
-          <button className="btn btn-primary" onClick={() => dialog.current?.showModal()}><Plus size={18}/>新建课程</button>
-        </div>
+        <h1>我的课程</h1>
+        <button className="btn btn-primary" onClick={() => dialog.current?.showModal()}><Plus/>新建课程</button>
       </div>
+      {!!courses.length && <div className="library-tools">
+        <label className="search"><Search/>
+          <input type="search" aria-label="搜索课程" placeholder="搜索课程" value={query} onChange={e => setQuery(e.target.value)}/>
+        </label>
+        <div className="segmented">
+          {[LayoutGrid,List].map((Icon,i) => <button key={i} aria-pressed={list === !!i}
+            aria-label={i ? '列表视图' : '画廊视图'} onClick={() => {
+              setList(!!i)
+              localStorage.setItem('zhiyi-view', i ? 'list' : 'grid')
+            }}><Icon/></button>)}
+        </div>
+      </div>}
       <dialog aria-label="新建课程" ref={dialog} onClose={() => setError('')}>
         <div className="page-head"><h2 className="panel-title">新建课程</h2>
           <button aria-label="关闭" onClick={() => dialog.current?.close()}><X size={19}/></button>
@@ -98,16 +108,18 @@ export default function CoursesPage() {
       </dialog>
       {error && !dialog.current?.open && <div role="alert">{error}</div>}
       {loading ? <div className="loading">加载中…</div> :
-        <div className="course-grid">
+        <div className={list ? 'course-list' : 'course-grid'}>
           {visible.map(course => (
             <Link className="course-card" key={course.id} to={`/courses/${course.id}`}>
-              <div className={'cover tone-' + course.id % 5}><span>{course.title.slice(0, 1)}</span><i/></div>
-              <div className="card-text"><strong>{course.title}</strong><ArrowUpRight size={18}/></div>
-              {course.description && <p>{course.description}</p>}
+              <div className="cover"><Sculpture variant={course.id % 4} small/></div>
+              <div className="card-text"><strong>{course.title}</strong>
+                {course.description && <p>{course.description}</p>}
+              </div>
+              <ArrowUpRight/>
             </Link>
           ))}
           {!courses.length && !error && <button className="first-course" onClick={() => dialog.current?.showModal()}>
-            <Plus/>创建第一门课程
+            <Sculpture/><span><Plus/>创建第一门课程</span>
           </button>}
           {!!courses.length && !visible.length && <p>没有匹配的课程</p>}
         </div>}
