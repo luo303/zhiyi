@@ -405,3 +405,44 @@ def test_versions_and_retryable_delete(client, fake_models, monkeypatch):
         assert all(r["deleting"] and not r["is_current"] for r in items())
     assert client.delete(target, headers=owner).status_code == 204
     assert items() == []
+
+
+def test_study_flow(client, fake_models, monkeypatch):
+    from app.api import chat
+
+    owner, other = _register(client, "study"), _register(client, "stranger")
+    course = _create_course(client, owner)["id"]
+    doc = _upload_markdown(client, owner, course).json()
+    _configure_model(client, owner)
+    conv = _create_conversation(client, owner, course)["id"]
+    url = f"/api/v1/conversations/{conv}"
+    deck = f"/api/v1/courses/{course}/study"
+
+    def stream(**kwargs):
+        assert "用户本轮指定格式：小测" in kwargs["messages"][0]["content"]
+        yield "|题目|A|B|C|正解|解析|来源|\n|---|---|---|---|---|---|---|\n"
+        yield "|等价类划分属于？|黑盒|白盒|灰盒|A|黑盒测试方法|[1]|"
+
+    monkeypatch.setattr(chat, "stream_chat_completion", stream)
+    res = client.post(url + "/messages", headers=owner, json={"content": QUESTION, "mode": "quiz"})
+    item = dict(_sse_events(res.text))["done"]["items"][0]
+    assert item["source"]["document_id"] == doc["id"]
+    assert client.get(deck, headers=other).status_code == 404
+    path = deck + "/" + str(item["id"])
+    assert client.post(path, headers=other, json={"choice": 0}).status_code == 404
+    assert client.post(path, headers=owner, json={"remembered": True}).status_code == 422
+    assert not client.post(path, headers=owner, json={"choice": 1}).json()["mastered"]
+    assert client.get(deck, headers=owner).json()[0]["mastered"] is False
+    assert client.post(path, headers=owner, json={"choice": 0}).json()["mastered"]
+    assert client.get(url, headers=owner).json()["messages"][1]["items"][0]["mastered"]
+    assert client.delete(f"/api/v1/documents/{doc['id']}", headers=owner).status_code == 204
+    assert client.get(deck, headers=owner).json() == []
+
+
+def test_cards_require_mapped_sources():
+    from app.study import parse_study
+
+    card = "|问题|答案|来源|\n|---|---|---|\n|提问|回答|[1]|"
+    assert not parse_study(card, [])
+    assert parse_study(card, [{"index": 1}])[0]["correct"] is None
+    assert not parse_study(card + "\n内容", [{"index": 1}])
