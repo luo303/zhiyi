@@ -149,7 +149,7 @@ Agent 改造没有修改 `search_hybrid` 的 BM25/kNN 查询体、`candidate_k`�
   - `backend/tests/test_chat_streaming.py` 启动真实双 uvicorn（假 OpenAI 流式上游 + `create_app()`）与真实 TCP 客户端：覆盖工具调用轮次（前言转入思考面板、SSE `tool(running→done)`/`sources`/`citations` 顺序、`reasoning_chars` 偏移准确且 `done`/落库一致、`tool_trace` 落库、下一轮 prompt 不含上一轮工具轨迹）、真实断连后上游连接被关闭且 `stopped` 部分回答（含已执行 `tool_trace`）落库、记忆提炼计数不变。
   - 单元测试覆盖 `tool_calls` 跨 chunk 拆分拼接、1 字节/3 字节 `<think>` 与 `<tool_call>` 拆包、原生 400 降级文本协议与 JSON 兜底。
 - 迁移：`0008`–`0010` 均在独立临时数据库实测 `up → down → up`（列增删正确、版本 clean），并已应用到开发库（当前 `version: 10 (clean)`）。E2E 与实测用的临时数据库、ES 索引、MinIO bucket 已全部删除。
-- 前端：`node --test tests/*.mjs` → **33 passed**（协议与 `tool` 事件分发、`tool_trace` 映射、`reasoning_chars` 偏移保持、思考-工具交错时间线 `reasoning-timeline`、引用卡片定位 `citation-placement`、live store、并发与停止同步、打字机追赶与唤醒、非饥饿限帧、练习防剧透）；`npm run build`（含 `tsc --noEmit`）通过。
+- 前端：`node --test tests/*.mjs` → **37 passed**（协议与 `tool` 事件分发、`tool_trace` 映射、思考-工具交错时间线 `reasoning-timeline`、live store、并发与停止同步、打字机追赶与唤醒、非饥饿限帧、练习防剧透）；`npm run build`（含 `tsc --noEmit`）通过。
 - 真实 Chrome（browser-use，隔离环境 + 本地假 OpenAI 流式服务 + 真实上传课件入库）实测通过：
   - `reasoning_content` 实时流入思考面板、首字前收起并显示耗时；`<think>` 标签在 2 字节拆流下仍被正确剥离，思考里的 `[9]` 不出现在引用按钮中，正文 `[1][2]` 可点击展开对应切片。
   - 前台正文长度递增平滑输出，流式中途点击“步骤 2”后后续 token 不再重置选中步骤；刷新并重进会话后 `已思考 Xs` 与思考原文完整保留。

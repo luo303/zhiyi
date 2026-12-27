@@ -7,6 +7,7 @@ import type { Citation, Conversation, Course, Message, Mode } from '../types'
 import { getLiveConversationIds, getLiveTurn, subscribeLive } from '../chat/live.ts'
 import { runCourseTurn, stopCourseTurn } from '../chat/run-stream.ts'
 import { mergeHistoryWithLive } from '../chat/turn.ts'
+import { resolveConversationView } from '../chat/conversation-view.ts'
 import Documents from './Documents'
 import ReasoningPanel from './Reasoning'
 import MessageViewport from './MessageViewport'
@@ -124,6 +125,27 @@ function Workspace({ courseId }: { courseId: number }) {
     setHistory(old => ({ ...old, [id]: messages }))
   }, [])
 
+  // Sequence number per conversation so rapid thread switches never let a stale
+  // slow response overwrite a newer fetch of the same thread.
+  const fetchSeq = useRef(new Map<number, number>())
+  const loadConversationDetail = useCallback((id: number) => {
+    const seq = (fetchSeq.current.get(id) ?? 0) + 1
+    fetchSeq.current.set(id, seq)
+    getConversation(id)
+      .then(detail => {
+        if (fetchSeq.current.get(id) === seq) {
+          setHistory(old => ({ ...old, [detail.id]: detail.messages }))
+          setConversationError(String(id), '')
+        }
+      })
+      .catch(e => {
+        if (fetchSeq.current.get(id) === seq) {
+          setHistory(old => (old[id] ? old : { ...old, [id]: [] }))
+          setConversationError(String(id), errorMessage(e))
+        }
+      })
+  }, [setConversationError])
+
   useEffect(() => {
     let live = true
     async function initialize() {
@@ -162,9 +184,7 @@ function Workspace({ courseId }: { courseId: number }) {
   function showChat(next: 'chat' | 'documents') {
     setPanel(next)
     closeCitation()
-    if (next === 'chat' && active !== undefined) {
-      getConversation(active).then(detail => cacheDetail(detail.id, detail.messages)).catch(() => undefined)
-    }
+    if (next === 'chat' && active !== undefined) loadConversationDetail(active)
   }
 
   function select(id?: number) {
@@ -175,9 +195,7 @@ function Workspace({ courseId }: { courseId: number }) {
     setInput('')
     setMode('auto')
     setInitialError('')
-    if (id !== undefined) {
-      getConversation(id).then(detail => cacheDetail(detail.id, detail.messages)).catch(() => undefined)
-    }
+    if (id !== undefined) loadConversationDetail(id)
   }
 
   async function send() {
@@ -217,6 +235,13 @@ function Workspace({ courseId }: { courseId: number }) {
     return mergeHistoryWithLive(history[active] ?? [], liveTurn)
   }, [active, history, liveTurn])
 
+  const conversationView = resolveConversationView({
+    active,
+    hasCachedHistory: active !== undefined && history[active] !== undefined,
+    hasLiveTurn: liveTurn !== null,
+    loading,
+  })
+
   if (!course) return <div className="loading">{initialError || error || '加载中…'}</div>
 
   return <div ref={root} className={'workspace panel-' + panel}>
@@ -246,7 +271,14 @@ function Workspace({ courseId }: { courseId: number }) {
           {liveIds.length > 0 && !streaming ? <span className="muted small live-hint"> · 有会话正在后台生成</span> : null}
         </div>
         <MessageViewport resetKey={`${active ?? 'new'}:${panel}`}>
-          {visibleMessages.map(message => (
+          {conversationView === 'welcome' ? (
+            <div className="welcome">
+              <Sculpture variant={courseId % 4} small /><h1>{course.title}</h1>
+              {course.description && <p>{course.description}</p>}
+            </div>
+          ) : conversationView === 'loading' ? (
+            <div className="loading chat-history-loading" role="status">正在加载会话记录…</div>
+          ) : visibleMessages.map(message => (
             <Bubble
               key={message.id}
               message={message}
@@ -255,12 +287,6 @@ function Workspace({ courseId }: { courseId: number }) {
               onSelectCitation={handleSelectCitation}
             />
           ))}
-          {!visibleMessages.length && !loading ? (
-            <div className="welcome">
-              <Sculpture variant={courseId % 4} small /><h1>{course.title}</h1>
-              {course.description && <p>{course.description}</p>}
-            </div>
-          ) : null}
         </MessageViewport>
         <div className="dock">
           {error && <div role="alert" className="banner banner-error">{error}</div>}

@@ -228,7 +228,7 @@ ALTER TABLE messages
   - `test_llm_config.py`：`tools` 请求体与 `tool_calls` SSE/JSON 解析、`ChatProviderError.status_code/detail`、`finish_reason`（含 `length`）在 SSE 与 JSON 兜底中的透传、默认 `llm_max_tokens=8192` 与 `llm_max_continuations=3`。
   - `test_chat_streaming.py`（真实双 uvicorn + TCP 断连）：多轮工具前言进思考不进正文、SSE `tool(running→done)`/`sources`/`citations` 顺序、`tool_trace` 落库与读取、`reasoning_chars` 偏移准确性（并行工具共享同一偏移、`running → done` 不变、落库一致）、下一轮 prompt 不含上一轮工具轨迹、作答阶段断连立即关闭上游 HTTP 并落库 `stopped`（含已执行 `tool_trace`）且不触发记忆提炼。
 - 迁移 `0010`：在隔离临时数据库实测 `up → down → up`（列增删与默认值正确、`dirty=false`），临时库已删除；开发库已迁移至 `version: 10 (clean)`。
-- 前端：`npm run build`（含 `tsc --noEmit`）通过；`node --test tests/*.mjs` → **33 passed**（含 `tool` SSE 分发、`tool_trace` → `toolTrace` 映射、按 `call_id` 原地更新、`done.tool_trace` 覆盖，`reasoning-timeline` 交错切片/并行成簇/无偏移兜底/越界裁剪/`running→done` 位置锚定，以及 `citation-placement` 上下翻转/窄屏不溢出/滚出边界返回 null）。另在独立 Chrome 无头预览环境实测引用浮层卡片（浅色/深色主题、点击角标打开、下一处切换、Esc 关闭、`390px` 视口左右不溢出与短视口向上翻转）和思考-工具交错时间线的渲染效果。
+- 前端：`npm run build`（含 `tsc --noEmit`）通过；`node --test tests/*.mjs` → **37 passed**（含 `tool` SSE 分发、`tool_trace` → `toolTrace` 映射、按 `call_id` 原地更新、`done.tool_trace` 覆盖，`reasoning-timeline` 交错切片/并行成簇/无偏移兜底/越界裁剪/`running→done` 位置锚定，`conversation-view` 欢迎页与加载占位判定，以及 `citation-placement` 上下翻转/窄屏不溢出/滚出边界返回 null）。另在独立 Chrome 无头预览环境实测引用浮层卡片（浅色/深色主题、点击角标打开、下一处切换、Esc 关闭、`390px` 视口左右不溢出与短视口向上翻转）和思考-工具交错时间线的渲染效果。
 
 ### 真实课件 + 真实平台 Embedding 隔离实测
 

@@ -253,6 +253,7 @@ dialog[open],.explanation,.memory-create,.history-wrap,.source[open],.revision,.
 .welcome .art { width:min(28vh,240px);margin:auto }
 .welcome h1 { font-size:30px;margin:18px 0 8px }
 .welcome p { color:var(--muted) }
+.chat-history-loading { display:block;padding-top:48px;min-height:120px }
 .question { align-self:flex-end;background:var(--shade);padding:11px 19px;max-width:85%;border-radius:20px 20px 5px 20px;white-space:pre-wrap }
 .stream,.plain,.source[open] { white-space:pre-wrap }
 .stream:after { content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-left:6px;background:var(--accent);animation:pulse .75s ease-in-out infinite alternate }
