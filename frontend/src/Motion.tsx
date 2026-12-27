@@ -2,7 +2,9 @@ import { memo, useId, useLayoutEffect, useRef } from 'react'
 import { gsap } from 'gsap'
 
 // Match the OS preference live and undo every animation on route changes.
-export function useEntrance(selector: string, key: string | boolean) {
+// Full-viewport hosts (e.g. <main> at 100dvh) pass y: 0 so entrance fades never
+// translate the page taller than the viewport and flash a window scrollbar.
+export function useEntrance(selector: string, key: string | boolean, { y = 15 }: { y?: number } = {}) {
   const root = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const host = root.current
@@ -10,14 +12,17 @@ export function useEntrance(selector: string, key: string | boolean) {
     const match = gsap.matchMedia()
     match.add('(prefers-reduced-motion: no-preference)', () => {
       const targets = host.querySelectorAll(selector)
-      if (targets.length) gsap.from(targets, {
-        autoAlpha: 0, y: 15, duration: .48, ease: 'power3.out',
+      if (!targets.length) return
+      const vars: gsap.TweenVars = {
+        autoAlpha: 0, duration: .48, ease: 'power3.out',
         stagger: { amount: Math.min(.26, targets.length * .055) },
         clearProps: 'transform,opacity,visibility',
-      })
+      }
+      if (y) vars.y = y
+      gsap.from(targets, vars)
     })
     return () => match.revert()
-  }, [selector, key])
+  }, [selector, key, y])
   return root
 }
 

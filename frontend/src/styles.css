@@ -159,8 +159,8 @@ dialog[open],.explanation,.memory-create,.history-wrap,.source[open],.revision,.
 @keyframes appear { from { opacity:0;translate:0 6px } }
 
 /* Workspace */
-.workspace { height:var(--height);display:grid;grid-template-columns:clamp(250px,21vw,330px) minmax(0,1fr) }
-.workspace aside { background:var(--soft);border-right:1px solid var(--line);padding:30px 17px;overflow:auto }
+.workspace { height:var(--height);display:grid;grid-template-columns:clamp(250px,21vw,330px) minmax(0,1fr);grid-template-rows:minmax(0,1fr) }
+.workspace aside { background:var(--soft);border-right:1px solid var(--line);padding:30px 17px;overflow:auto;min-height:0 }
 .course-back { color:var(--text);font-weight:600;font-size:18px;overflow-wrap:anywhere;padding:0 5px }
 .switcher { margin:27px 0 18px;gap:3px }
 .switcher button,.tools button,.tab { color:var(--muted);border-radius:10px;height:36px;font-size:13px;padding:0 10px;gap:6px;border:1px solid transparent }

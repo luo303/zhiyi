@@ -27,7 +27,10 @@ function Shell() {
   }, [light])
   const auth = pathname === '/login' || pathname === '/register'
   const current = pathname.startsWith('/courses/') ? '/' : pathname
-  const page = useEntrance('main', pathname)
+  const page = useEntrance('main', pathname, { y: 0 })
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
   return <div ref={page} className={auth ? 'guest' : 'shell'} onMouseOver={animateIcon} onFocus={animateIcon}>
     {!auth && <nav className="rail" aria-label="主导航">
       <Link className="brand" to="/"><Mark/>知忆</Link>
