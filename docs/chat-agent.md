@@ -156,7 +156,7 @@ ALTER TABLE messages
     ADD COLUMN tool_trace JSONB NOT NULL DEFAULT '[]'::jsonb;
 ```
 
-`tool_trace` 元素结构：`{call_id, round, name, label, status(running/done/error/skipped), detail, duration_ms}`。落库的最终快照全部为终态（`done`/`error`/`skipped`）。`down.sql` 为 `DROP COLUMN tool_trace`。服务启动不自动迁移。
+`tool_trace` 元素结构：`{call_id, round, name, label, status(running/done/error/skipped), detail, duration_ms, reasoning_chars}`。`reasoning_chars` 是该工具首次出现时已累积的 `reasoning` 字符偏移（由 `chat.py` 记录并保留首次值，`running → done` 不移动位置），用来把思考文本与工具调用按真实顺序交错展示；偏移只增不改，随 JSONB 直接落库，**无需新迁移**。落库的最终快照全部为终态（`done`/`error`/`skipped`）。`down.sql` 为 `DROP COLUMN tool_trace`。服务启动不自动迁移。
 
 ### SSE 事件（`POST /api/v1/conversations/{id}/messages`）
 
@@ -166,7 +166,7 @@ ALTER TABLE messages
 | --- | --- | --- |
 | `status` | `{stage}` | `retrieving`（工具查阅/轮间检索阶段）、`thinking`（LLM 流式思考中）、`writing`（正式正文输出中） |
 | `user` | `{message_id}` | user 消息落库后的 ID（在 Agent 循环前下发） |
-| `tool` | `{call_id, round, name, label, status, detail, duration_ms}` | 每次执行先发 `running`（`detail` 为 query/关键词或文档 ID 简述），完成后发 `done`/`error` 更新；超预算未执行只发 `skipped` |
+| `tool` | `{call_id, round, name, label, status, detail, duration_ms, reasoning_chars}` | 每次执行先发 `running`（`detail` 为 query/关键词或文档 ID 简述），完成后发 `done`/`error` 更新；超预算未执行只发 `skipped`；两次事件 `reasoning_chars` 一致 |
 | `sources` | `{citations: [...]}` | 当本轮证据编号池有新切片加入时推送当前累计候选切片（不一定最终被引用） |
 | `reasoning` | `{delta}` | 模型思考 + 工具轮前言（`notice`）增量；只展示用 |
 | `token` | `{delta}` | 最终回答正文增量 |
@@ -176,13 +176,14 @@ ALTER TABLE messages
 
 `GET /api/v1/conversations/{id}` 的消息视图新增 `tool_trace`（历史消息默认 `[]`）。
 
-### 前端轨迹展示
+### 前端展示：思考-工具交错时间线
 
 - `frontend/src/api.ts`：`StreamHandlers` 增加 `onTool` 并解析 `event: tool`；`DonePayload` 带可选 `tool_trace`；`getConversation` 将 `tool_trace` 映射为 camelCase `toolTrace`（与 `reasoning_ms → reasoningMs` 同一边界转换）。
-- `frontend/src/chat/turn.ts`：`LiveTurn.toolTrace` 按 `call_id` 原地更新（`running → done` 不新增行）；`done.tool_trace` 存在时作为权威快照覆盖（不存在时保留流式累积值）；`liveTurnToMessage` 透传。`run-stream.ts` 接 `onTool` 分发。流式状态仍按 `conversationId` 隔离在 `live.ts`，切会话不中断。
-- `frontend/src/pages/Reasoning.tsx` + `CoursePage.tsx`：思考面板在思考文本上方渲染工具步骤列表（Lucide 图标区分检索/列表/大纲/阅读，显示中文标签、`detail`、运行中转圈或耗时/状态）；有工具记录但无思考文本时同样显示面板；摘要显示“已思考 Xs · 已查阅 N 次”（无思考耗时但有工具记录时显示“已查阅 N 次资料”）。手动展开/收起 override 逻辑不变。
-- `styles.css` 复用 `--line`/`--soft`/`--muted`/`--accent` 变量适配深浅主题；`.reasoning-body` 最大高度调为 260px 以容纳工具列表与思考文本。
-
+- `frontend/src/chat/turn.ts`：`LiveTurn.toolTrace` 按 `call_id` 原地更新（`running → done` 不新增行、保留首次 `reasoning_chars`）；`done.tool_trace` 存在时作为权威快照覆盖（不存在时保留流式累积值）；`liveTurnToMessage` 透传。`run-stream.ts` 接 `onTool` 分发。流式状态仍按 `conversationId` 隔离在 `live.ts`，切会话不中断。
+- **思考与工具交错时间线**（`frontend/src/chat/reasoning-timeline.ts` + `Reasoning.tsx`）：
+  - 纯函数 `buildReasoningTimeline(reasoning, toolTrace)` 按 `reasoning_chars` 偏移把 `reasoning` 切成若干文本段，在对应位置插入工具簇（同一偏移的并行工具归入同一簇；老消息没有 `reasoning_chars` 时排在末尾）。因此流式过程与刷新后读取历史还原出的顺序完全一致。
+  - UI 用左侧竖向导轨串联：文本段前是 muted 圆点，工具簇前是工具图标圆节点；工具步骤卡片显示 Lucide 图标、中文 `label`、`detail`、转圈/`duration_ms`/异常/跳过状态；偏移小于当前游标时不会切出空段。思考/工具阶段默认展开并显示实时计时，作答开始或完成后默认收起；手动展开/收起 override 不被覆盖。
+  - 摘要显示“已思考 Xs · 已查阅 N 次”（无思考耗时但有工具记录时显示“已查阅 N 次资料”），`styles.css` 复用 `--line`/`--muted`/`--accent` 等变量适配深浅主题，`.reasoning-body` 最大高度 300px 内部滚动。
 ## 检索评测影响说明
 
 本次**没有修改**切分逻辑、Embedding 模型与维度、Elasticsearch 索引 mapping/IK 分词器，也没有修改 `search.search_hybrid` 的 BM25/kNN 查询体与 RRF 排序逻辑（Agent 只是把单次固定调用变成模型可按需发起的 `search_hybrid` 工具调用，并允许模型传精炼后的 `query` 与 `top_k`）。
@@ -193,15 +194,15 @@ ALTER TABLE messages
 
 ### 自动化测试
 
-- 后端单元测试：`PYTHONPATH=backend .venv/bin/python -m pytest -q` → **64 passed, 29 skipped**。
-- 后端全量（真实 PG/ES/MinIO 集成）：`ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q` → **93 passed**。覆盖：
+- 后端单元测试：`PYTHONPATH=backend .venv/bin/python -m pytest -q` → **64 passed, 30 skipped**。
+- 后端全量（真实 PG/ES/MinIO 集成）：`ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q` → **94 passed**。覆盖：
   - `test_agent_stream.py`（8 个）：流式 `tool_calls` 分片拼接、多 index 并行、跨 chunk `<tool_call>` 拆分与相似文本保留、前瞻缓冲路由（工具前言转 `notice`、短正文不丢）。
   - `test_agent_tools.py`（7 个集成）：工具 schema、跨课程/历史版本/`deleting` 隔离、分页连续读取与编号复用、`search_keyword` 对 `%` 的安全匹配、`search_hybrid` 精炼 query 与结果缓存不重复调 Embedding。
   - `test_agent_loop.py`（10 个）：多轮与并行工具调用、消息链合法且无 `reasoning`、空结果自我修正、预算耗尽强制收尾（最后一轮不带 `tools`）、文本 `<tool_call>` 降级协议、原生 400 降级而 401 不降级、未知工具/非法 JSON 容错、上下文预算折叠、quiz/记忆注入、取消后不再进入下一轮 LLM。
   - `test_llm_config.py`：`tools` 请求体与 `tool_calls` SSE/JSON 解析、`ChatProviderError.status_code/detail`。
-  - `test_chat_streaming.py`（真实双 uvicorn + TCP 断连）：多轮工具前言进思考不进正文、SSE `tool(running→done)`/`sources`/`citations` 顺序、`tool_trace` 落库与读取、下一轮 prompt 不含上一轮工具轨迹、作答阶段断连立即关闭上游 HTTP 并落库 `stopped`（含已执行 `tool_trace`）且不触发记忆提炼。
+  - `test_chat_streaming.py`（真实双 uvicorn + TCP 断连）：多轮工具前言进思考不进正文、SSE `tool(running→done)`/`sources`/`citations` 顺序、`tool_trace` 落库与读取、`reasoning_chars` 偏移准确性（并行工具共享同一偏移、`running → done` 不变、落库一致）、下一轮 prompt 不含上一轮工具轨迹、作答阶段断连立即关闭上游 HTTP 并落库 `stopped`（含已执行 `tool_trace`）且不触发记忆提炼。
 - 迁移 `0010`：在隔离临时数据库实测 `up → down → up`（列增删与默认值正确、`dirty=false`），临时库已删除；开发库已迁移至 `version: 10 (clean)`。
-- 前端：`npm run build`（含 `tsc --noEmit`）通过；`node --test tests/*.mjs` → **24 passed**（含 `tool` SSE 分发、`tool_trace` → `toolTrace` 映射、按 `call_id` 原地更新、`done.tool_trace` 覆盖）。
+- 前端：`npm run build`（含 `tsc --noEmit`）通过；`node --test tests/*.mjs` → **29 passed**（含 `tool` SSE 分发、`tool_trace` → `toolTrace` 映射、按 `call_id` 原地更新并保留 `reasoning_chars`、`done.tool_trace` 覆盖，以及 `reasoning-timeline` 交错切片、并行成簇、无偏移兜底、越界裁剪、`running→done` 位置锚定）。
 
 ### 真实课件 + 真实平台 Embedding 隔离实测
 

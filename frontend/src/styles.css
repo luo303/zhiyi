@@ -206,11 +206,20 @@ dialog[open],.explanation,.memory-create,.history-wrap,.source[open],.revision,.
 .reasoning-chevron.open { rotate:180deg }
 .spin-icon { animation:spin 1.1s linear infinite;color:var(--accent) }
 @keyframes spin { to { transform:rotate(360deg) } }
-.reasoning-body { max-height:260px;overflow:auto;padding:0 14px 12px 36px;color:var(--muted);font-size:13px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere }
-.tool-trace { list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:4px;white-space:normal }
-.tool-step { display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:8px;background:var(--soft);border:1px solid var(--line);font-size:12px;line-height:1.5 }
+.reasoning-body { max-height:300px;overflow:auto;padding:12px 16px 14px;color:var(--muted);font-size:13px;line-height:1.75;overflow-wrap:anywhere }
+.reasoning-timeline { list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;white-space:normal }
+.tl-item { position:relative;padding-left:28px }
+.tl-item:not(:last-child)::before { content:"";position:absolute;left:9px;top:19px;bottom:-13px;width:1px;background:var(--line);z-index:0 }
+.tl-dot { position:absolute;left:5px;top:7px;width:9px;height:9px;border-radius:50%;background:var(--muted);opacity:.55;box-shadow:0 0 0 3px var(--surface);z-index:1 }
+.tl-node { position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--surface);color:var(--accent);border:1px solid var(--line);z-index:1 }
+.tl-node svg { width:11px;height:11px;stroke-width:2 }
+.tl-tools-group { display:flex;flex-direction:column;gap:5px;white-space:normal }
+.tool-step { display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:9px;background:var(--surface);border:1px solid var(--line);font-size:12px;line-height:1.5;transition:border-color .2s,box-shadow .2s }
+.tool-step.is-running { border-color:var(--shade);box-shadow:0 0 0 1px var(--shade) }
 .tool-step>svg:first-child { flex-shrink:0;color:var(--accent) }
+.tool-step.is-error { border-color:var(--danger) }
 .tool-step.is-error>svg:first-child { color:var(--danger) }
+.tool-step.is-skipped { opacity:.72 }
 .tool-step-text { display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0;flex:1 }
 .tool-step-label { color:var(--text);font-weight:500 }
 .tool-step-detail { color:var(--muted);overflow-wrap:anywhere }

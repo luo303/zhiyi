@@ -410,6 +410,132 @@ def test_chat_agent_multi_round_tool_events_and_trace(integration_env, monkeypat
         up_thread.join(timeout=5)
 
 
+def test_chat_agent_tool_trace_records_reasoning_offset(integration_env, monkeypatch) -> None:
+    """Each tool call records its first-seen reasoning character offset for timeline interleaving."""
+    monkeypatch.setattr(embedding_client, "embed_query", lambda text: [0.01] * 1024)
+    up_app = FastAPI()
+    round_bodies: list[dict] = []
+
+    @up_app.post("/v1/chat/completions")
+    async def fake_llm(body: dict, request: Request):
+        if not body.get("stream"):
+            return JSONResponse({"choices": [{"message": {"role": "assistant", "content": "[]"}}]})
+        round_bodies.append(body)
+
+        async def gen():
+            tool_rounds = sum(1 for m in body["messages"] if m.get("role") == "tool")
+            if tool_rounds == 0:
+                events = [
+                    {"choices": [{"delta": {"content": "先看有哪些资料"}}]},
+                    {
+                        "choices": [
+                            {
+                                "delta": {
+                                    "tool_calls": [
+                                        {
+                                            "index": 0,
+                                            "id": "call_list",
+                                            "type": "function",
+                                            "function": {
+                                                "name": "list_documents",
+                                                "arguments": "{}",
+                                            },
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    },
+                ]
+            elif tool_rounds == 1:
+                # Two parallel calls after the second preamble: both share the same offset.
+                events = [
+                    {"choices": [{"delta": {"content": "并行读取细节"}}]},
+                    {
+                        "choices": [
+                            {
+                                "delta": {
+                                    "tool_calls": [
+                                        {
+                                            "index": 0,
+                                            "id": "call_kw",
+                                            "type": "function",
+                                            "function": {
+                                                "name": "search_keyword",
+                                                "arguments": '{"keyword": "等价类"}',
+                                            },
+                                        },
+                                        {
+                                            "index": 1,
+                                            "id": "call_hybrid",
+                                            "type": "function",
+                                            "function": {
+                                                "name": "search_hybrid",
+                                                "arguments": '{"query": "等价类"}',
+                                            },
+                                        },
+                                    ]
+                                }
+                            }
+                        ]
+                    },
+                ]
+            else:
+                events = [
+                    {"choices": [{"delta": {"content": "等价类划分是黑盒测试方法[1]。"}}]},
+                ]
+            for c in events:
+                yield f"data: {json.dumps(c, ensure_ascii=False)}\n\n"
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(gen(), media_type="text/event-stream")
+
+    up_server, up_thread, up_port = _start_server(up_app)
+    api_server, api_thread, api_port = _start_server(create_app())
+    try:
+        base = f"http://127.0.0.1:{api_port}"
+        with httpx2.Client(base_url=base, timeout=20) as http:
+            headers = _register(http, "agent-offset")
+            course = _create_course(http, headers)
+            _seed_chunk(course["id"], "# 等价类划分\n等价类划分是一种黑盒测试方法。")
+            conv = _create_conversation(http, headers, course["id"])["id"]
+            saved = http.put(
+                "/api/v1/model-settings",
+                headers=headers,
+                json={"base_url": f"http://127.0.0.1:{up_port}/v1", "model": "fake-tools", "api_key": "sk-x"},
+            )
+            assert saved.status_code == 200, saved.text
+            r = http.post(f"/api/v1/conversations/{conv}/messages", headers=headers, json={"content": QUESTION})
+            assert r.status_code == 200, r.text
+            events = _sse_events(r.text)
+
+            tool_events = [d for n, d in events if n == "tool"]
+            first_len = len("先看有哪些资料")
+            second_len = len("先看有哪些资料\n并行读取细节")
+            assert [(t["call_id"], t["status"], t["reasoning_chars"]) for t in tool_events] == [
+                ("call_list", "running", first_len),
+                ("call_list", "done", first_len),
+                ("call_kw", "running", second_len),
+                ("call_kw", "done", second_len),
+                ("call_hybrid", "running", second_len),
+                ("call_hybrid", "done", second_len),
+            ]
+
+            done = next(d for n, d in events if n == "done")
+            reasoning = done["reasoning"]
+            assert reasoning[:done["tool_trace"][0]["reasoning_chars"]] == "先看有哪些资料"
+            assert reasoning[:done["tool_trace"][1]["reasoning_chars"]] == "先看有哪些资料\n并行读取细节"
+            assert done["tool_trace"][1]["reasoning_chars"] == done["tool_trace"][2]["reasoning_chars"]
+
+            detail = http.get(f"/api/v1/conversations/{conv}", headers=headers).json()
+            assert detail["messages"][1]["tool_trace"] == done["tool_trace"]
+    finally:
+        api_server.should_exit = True
+        up_server.should_exit = True
+        api_thread.join(timeout=5)
+        up_thread.join(timeout=5)
+
+
 def test_chat_agent_disconnect_in_final_round_closes_upstream_and_keeps_tool_trace(
     integration_env, monkeypatch
 ) -> None:

@@ -76,7 +76,7 @@ sequenceDiagram
 | `status` | `{stage: "retrieving"\|"thinking"\|"writing"}` | 阶段切换：进入循环与每轮工具执行后为 `retrieving`，每轮 LLM 调用为 `thinking`，正式正文首 token 前切到 `writing` |
 | `: ping` | 注释行 | 工具查阅/思考超过 10s 未产出事件时的心跳，防止代理空闲断开 |
 | `user` | `{message_id}` | 用户消息已落库后的真实 ID（进入 Agent 循环前下发） |
-| `tool` | `{call_id, round, name, label, status, detail, duration_ms}` | Agent 工具调用轨迹：`running` 开始、`done`/`error`/`skipped` 结束更新 |
+| `tool` | `{call_id, round, name, label, status, detail, duration_ms, reasoning_chars}` | Agent 工具调用轨迹：`running` 开始、`done`/`error`/`skipped` 结束更新；`reasoning_chars` 是首次出现时 `reasoning` 的字符偏移，用于思考与工具按时间交错展示 |
 | `sources` | `{citations: [...]}` | 本轮 `EvidenceRegistry` 累计候选证据（尚未被模型最终引用） |
 | `reasoning` | `{delta}` | 思考增量文本（含工具轮前言） |
 | `token` | `{delta}` | 最终回答正文增量 |
@@ -90,7 +90,7 @@ sequenceDiagram
 
 - `0008_message_reasoning`：`messages` 新增 `reasoning TEXT NOT NULL DEFAULT ''`、`status TEXT NOT NULL DEFAULT 'completed'` 与 CHECK 约束 `status IN ('completed','stopped','failed')`（user 消息恒为 `completed`）。
 - `0009_message_reasoning_ms`：`messages` 新增 `reasoning_ms INTEGER NOT NULL DEFAULT 0 CHECK (reasoning_ms >= 0)`。思考耗时定义为从首个思考增量（含工具轮前言）到最终正文首个增量的间隔（多轮循环下包含中间工具查阅时间）；若模型只输出思考就被停止，按停止时刻结算。持久化该字段是为了刷新/切会话重进后仍能显示“已思考 Xs”。
-- `0010_message_tool_trace`：`messages` 新增 `tool_trace JSONB NOT NULL DEFAULT '[]'::jsonb`，保存本轮 Agent 工具查阅轨迹快照（`call_id, round, name, label, status, detail, duration_ms`），仅用于展示。
+- `0010_message_tool_trace`：`messages` 新增 `tool_trace JSONB NOT NULL DEFAULT '[]'::jsonb`，保存本轮 Agent 工具查阅轨迹快照（`call_id, round, name, label, status, detail, duration_ms, reasoning_chars`；`reasoning_chars` 为后续新增的可选 JSON 字段、无需新迁移），仅用于展示。
 - `GET /api/v1/conversations/{id}` 返回每条消息的 `reasoning`、`reasoning_ms`、`status`、`tool_trace`。
 - `_store_assistant_message` **仅在 `status == 'completed'` 时调用 `save_study`**：被停止或失败的表格残片不会生成练习题。
 - `CourseAgent.run` 构建历史时跳过 `content.strip()` 为空的 assistant 历史，并忽略 `reasoning`、`tool_trace` 与上一轮工具消息，避免污染模型上下文。
@@ -126,7 +126,7 @@ sequenceDiagram
 | Markdown 限帧 | `createTextThrottle(55ms)`（leading + trailing，窗口内不重置定时器） | 60fps 的 `shown` 状态只有约 18 次/秒进入 `react-markdown`；首字立即渲染，结束立即 `flush` 全文；**非防抖**（防抖在 16ms 连续输入下永不触发，造成饥饿） |
 | 组件引用稳定 | `Answer.tsx` 中模块常量 `MD_COMPONENTS` + `CitationsContext` | 旧实现每次 render 新建 `components` 内联函数，导致 React 卸载重建整棵 `<p>/<table>/<ol>`，流式中途点击的步骤/表格选中态被清空（浏览器实测复现并修复） |
 | 组件拆分懒加载 | `CoursePage.tsx` 用 `lazy` 分别加载 `./Answer` 与 `./Study` | `react-markdown` + `remark-gfm` 单独打入 `Answer` 异步 chunk（约 168 KB / gzip 50 KB），不再进入 `CoursePage` 首屏包（gzip 约 8 KB），消除静态+动态混用导致的分包失效警告 |
-| 思考面板轻量渲染 | `src/pages/Reasoning.tsx` | 纯文本渲染思考内容并展示工具查阅轨迹（工具步骤不解析 Markdown）；思考/工具阶段默认展开并显示实时计时，正式作答开始或完成后默认收起；手动展开/收起后尊重用户选择不被覆盖 |
+| 思考面板轻量渲染 | `src/pages/Reasoning.tsx` + `src/chat/reasoning-timeline.ts` | 纯文本渲染思考内容，按 `reasoning_chars` 偏移把思考文本段与工具调用簇按时间顺序交错串联（不解析 Markdown）；思考/工具阶段默认展开并显示实时计时，正式作答开始或完成后默认收起；手动展开/收起后尊重用户选择不被覆盖 |
 | 记忆化气泡 | `Bubble` / `Answer` 均 `memo` | 只有正在生成的 assistant 气泡重渲染，历史气泡完全跳过 |
 | 视口与回底按钮 | `src/pages/MessageViewport.tsx` | `ResizeObserver` 监听内容尺寸：距底 ≤72px 自动跟随，>160px 显示“回到底部”按钮；用户上滑阅读时不强制拽回底部；隐藏标签页/减少动效时直接跳转 |
 | 练习防剧透 | `src/chat/study-preview.ts` | 流式阶段只渲染已闭合行的第 0 列题干（绝不输出表格第 1 列答案、选项或解析）；等 `done.items` 经后端校验落库后再挂载 `<Deck>` |
@@ -144,11 +144,11 @@ Agent 改造没有修改 `search_hybrid` 的 BM25/kNN 查询体、`candidate_k`�
 
 ## 验证与测试结果
 
-- 后端：`PYTHONPATH=backend .venv/bin/python -m pytest -q` → **64 passed, 29 skipped**；`ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q` → **93 passed**。
-  - `backend/tests/test_chat_streaming.py` 启动真实双 uvicorn（假 OpenAI 流式上游 + `create_app()`）与真实 TCP 客户端：覆盖工具调用轮次（前言转入思考面板、SSE `tool(running→done)`/`sources`/`citations` 顺序、`tool_trace` 落库、下一轮 prompt 不含上一轮工具轨迹）、真实断连后上游连接被关闭且 `stopped` 部分回答（含已执行 `tool_trace`）落库、记忆提炼计数不变。
+- 后端：`PYTHONPATH=backend .venv/bin/python -m pytest -q` → **64 passed, 30 skipped**；`ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q` → **94 passed**。
+  - `backend/tests/test_chat_streaming.py` 启动真实双 uvicorn（假 OpenAI 流式上游 + `create_app()`）与真实 TCP 客户端：覆盖工具调用轮次（前言转入思考面板、SSE `tool(running→done)`/`sources`/`citations` 顺序、`reasoning_chars` 偏移准确且 `done`/落库一致、`tool_trace` 落库、下一轮 prompt 不含上一轮工具轨迹）、真实断连后上游连接被关闭且 `stopped` 部分回答（含已执行 `tool_trace`）落库、记忆提炼计数不变。
   - 单元测试覆盖 `tool_calls` 跨 chunk 拆分拼接、1 字节/3 字节 `<think>` 与 `<tool_call>` 拆包、原生 400 降级文本协议与 JSON 兜底。
 - 迁移：`0008`–`0010` 均在独立临时数据库实测 `up → down → up`（列增删正确、版本 clean），并已应用到开发库（当前 `version: 10 (clean)`）。E2E 与实测用的临时数据库、ES 索引、MinIO bucket 已全部删除。
-- 前端：`node --test tests/*.mjs` → **24 passed**（协议与 `tool` 事件分发、`tool_trace` 映射、live store、并发与停止同步、打字机追赶与唤醒、非饥饿限帧、练习防剧透）；`npm run build`（含 `tsc --noEmit`）通过。
+- 前端：`node --test tests/*.mjs` → **29 passed**（协议与 `tool` 事件分发、`tool_trace` 映射、`reasoning_chars` 偏移保持、思考-工具交错时间线 `reasoning-timeline`、live store、并发与停止同步、打字机追赶与唤醒、非饥饿限帧、练习防剧透）；`npm run build`（含 `tsc --noEmit`）通过。
 - 真实 Chrome（browser-use，隔离环境 + 本地假 OpenAI 流式服务 + 真实上传课件入库）实测通过：
   - `reasoning_content` 实时流入思考面板、首字前收起并显示耗时；`<think>` 标签在 2 字节拆流下仍被正确剥离，思考里的 `[9]` 不出现在引用按钮中，正文 `[1][2]` 可点击展开对应切片。
   - 前台正文长度递增平滑输出，流式中途点击“步骤 2”后后续 token 不再重置选中步骤；刷新并重进会话后 `已思考 Xs` 与思考原文完整保留。

@@ -64,6 +64,8 @@ export type ToolTraceItem = {
   status: 'running' | 'done' | 'error' | 'skipped' | string
   detail: string
   duration_ms: number
+  /** Offset into message reasoning (characters) where this tool call started. */
+  reasoning_chars?: number
 }
 
 export type Message = {

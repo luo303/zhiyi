@@ -288,9 +288,16 @@ async def _event_stream(
     def snapshot_tool_trace() -> list[dict]:
         return [dict(entry) for entry in tool_trace.values()]
 
-    def record_tool_event(data: dict) -> None:
+    def record_tool_event(data: dict, reasoning_chars: int) -> dict:
         cid = str(data.get("call_id") or f"anon-{len(tool_trace)}")
-        tool_trace[cid] = {
+        existing = tool_trace.get(cid)
+        if existing is not None and "reasoning_chars" in existing:
+            offset = int(existing["reasoning_chars"])
+        elif data.get("reasoning_chars") is not None:
+            offset = max(0, int(data["reasoning_chars"]))
+        else:
+            offset = max(0, int(reasoning_chars))
+        entry = {
             "call_id": cid,
             "round": int(data.get("round") or 0),
             "name": str(data.get("name") or ""),
@@ -298,7 +305,10 @@ async def _event_stream(
             "status": str(data.get("status") or "done"),
             "detail": str(data.get("detail") or ""),
             "duration_ms": max(0, int(data.get("duration_ms") or 0)),
+            "reasoning_chars": offset,
         }
+        tool_trace[cid] = entry
+        return entry
 
     def persist_message(status: str) -> dict | None:
         nonlocal completed
@@ -480,9 +490,8 @@ async def _event_stream(
                     answer_parts.append(piece)
                     yield _sse("token", {"delta": piece})
                 elif item.kind == "tool":
-                    data = dict(item.data)
-                    record_tool_event(data)
-                    yield _sse("tool", data)
+                    entry = record_tool_event(dict(item.data), reasoning_len)
+                    yield _sse("tool", entry)
                 elif item.kind == "sources":
                     raw_contexts = item.data.get("contexts") or []
                     if isinstance(raw_contexts, list):
@@ -501,7 +510,7 @@ async def _event_stream(
                     if isinstance(raw_contexts, list):
                         contexts = raw_contexts
                     for entry in item.data.get("tool_trace") or []:
-                        record_tool_event(entry)
+                        record_tool_event(entry, reasoning_len)
         finally:
             if not agent_task.done():
                 cancelled_event.set()

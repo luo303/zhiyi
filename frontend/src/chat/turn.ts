@@ -82,9 +82,13 @@ export function applyStreamEvent(turn: LiveTurn, event: StreamEvent): LiveTurn {
       return { ...turn, citations: event.citations }
     case 'tool': {
       const idx = turn.toolTrace.findIndex(item => item.call_id === event.item.call_id)
+      const prev = idx >= 0 ? turn.toolTrace[idx] : undefined
+      const nextItem = prev?.reasoning_chars !== undefined
+        ? { ...event.item, reasoning_chars: prev.reasoning_chars }
+        : event.item
       const next = [...turn.toolTrace]
-      if (idx >= 0) next[idx] = event.item
-      else next.push(event.item)
+      if (idx >= 0) next[idx] = nextItem
+      else next.push(nextItem)
       return { ...turn, toolTrace: next }
     }
     case 'reasoning':

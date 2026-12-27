@@ -9,7 +9,7 @@ flowchart LR
   Workspace --> LiveStore[按会话 live store<br/>useSyncExternalStore]
   LiveStore --> Stream[打字机平滑 ~60fps<br/>练习题干预览]
   Stream -->|异步加载| Answer[Answer chunk<br/>react-markdown 55ms 限帧]
-  LiveStore --> Reasoning[ReasoningPanel<br/>思考流式/完成后收起]
+  LiveStore --> Reasoning[ReasoningPanel<br/>思考与工具时间线交错]
   Workspace -->|完成后 items| Deck[异步加载交互练习 Deck]
 ```
 
@@ -18,4 +18,4 @@ flowchart LR
 - 课程工作区（`pages/CoursePage.tsx`）：通过 `lazy` 分别按需加载 `./Answer`（含 `react-markdown` + `remark-gfm` 与流式正文渲染）和 `./Study`（`Deck`/`Review`），保持 `CoursePage` 入口包轻量（生产构建 `CoursePage` 约 8 KB gzip，`Answer` 约 50 KB gzip）。`Source` 独立在 `pages/Source.tsx`，避免跨页面静态引用拉大包体。
 - 流式与并发：对话流式状态存放在模块级 `live` store（`src/chat/live.ts`），组件通过 `useSyncExternalStore` 订阅当前会话的 `LiveTurn` 与正在生成的会话 ID 列表；切换会话、资料/复习面板不中断在途流，不同会话可并发。打字机与 Markdown 限帧放在被 `memo` 的 `Answer` 子组件内部，历史气泡不参与逐 token 重渲染。具体协议、停止落库、思考面板和限帧策略见 [对话流式技术方案](chat-streaming.md)。
 - 消息列表滚动由 `pages/MessageViewport.tsx` 负责：仅在用户距底 72px 内自动跟随，`ResizeObserver` 监听内容变化，上滑超过 160px 显示“回到底部”按钮；尊重 `prefers-reduced-motion`。
-- 验证：在 `frontend/` 下执行 `npm run build`（含 `tsc --noEmit`）和 `node --test tests/*.mjs`（Node 24 原生 TS 测试，覆盖 SSE 协议、live store、停止/错误同步、打字机、限帧和练习防剧透）。浏览器检查覆盖深浅主题、系统动效开关、桌面与窄屏布局、练习提交、流式中途停止与切会话后台生成。
+- 验证：在 `frontend/` 下执行 `npm run build`（含 `tsc --noEmit`）和 `node --test tests/*.mjs`（Node 24 原生 TS 测试，共 29 个，覆盖 SSE 协议、live store、停止/错误同步、思考-工具时间线构建、打字机、限帧和练习防剧透）。浏览器检查覆盖深浅主题、系统动效开关、桌面与窄屏布局、练习提交、流式中途停止与切会话后台生成。
