@@ -81,7 +81,7 @@ sequenceDiagram
     BG->>PG: 刷新新建/更新记忆的向量
 ```
 
-- 触发器：`POST /api/v1/conversations/{id}/messages` 成功保存用户消息后，为响应注册后台任务；任务在响应结束后运行。只有带已完成 assistant 回复、且不在 `memory_extractions` 中的用户消息会被处理。
+- 触发器：`POST /api/v1/conversations/{id}/messages` 成功保存用户消息后，为响应注册后台任务；任务在响应结束后运行。只有带 `status = 'completed'` 的已完成 assistant 回复、且不在 `memory_extractions` 中的用户消息会被处理。被手动停止（`stopped`）、模型报错（`failed`）或正文为空被中断的轮次一律不提炼——即使 Starlette 在客户端断开后仍执行了已注册的 `BackgroundTasks`，SQL 中的 `a.status = 'completed'` 条件也会将其过滤掉（见 [chat-streaming.md](chat-streaming.md)）。
 - 模式 `off` 时直接跳过，不调用模型、不写记忆、不写候选；模型配置缺失或解密失败时静默跳过，不标记回执，后续触发可重试。
 - 每条用户发言最多保留前 1600 字 + 后 400 字参与提炼；单批最多 8 条已完成的用户发言。
 - 相关记忆通过关键词 + 向量 RRF 召回，带课程 scope 过滤；若用户没有任何生效记忆，跳过查询 Embedding。
@@ -166,7 +166,7 @@ sequenceDiagram
 ## 前端
 
 - 导航新增“记忆”；`frontend/src/pages/MemoryPage.tsx` 提供画像、全部记忆、待确认三个页签。
-- 课程对话页在输入框下方提示“后台提炼长期记忆”；模型设置页提示提炼会额外调用当前对话模型一次。
+- 模型设置页提示提炼会额外调用当前对话模型一次。
 - 本轮未做浏览器自动化验证；`npm run build`（类型检查 + 生产构建）通过，页面 API 由后端集成测试和手工接口冒烟覆盖。
 
 ## 安全与数据边界
@@ -180,8 +180,9 @@ sequenceDiagram
 
 ## 验证
 
-- `ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q`：49 passed。
-- `PYTHONPATH=backend .venv/bin/python -m pytest -q`：34 passed，15 skipped（集成测试在未开启时跳过）。
+- `ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q`：49 passed（当时记忆迭代结果）。
+- `PYTHONPATH=backend .venv/bin/python -m pytest -q`：34 passed，15 skipped（当时结果）。
+- 当前全量测试计数（含后续练习、文档版本与流式升级）为 `63 passed` / 单元 `43 passed, 20 skipped`，见 [chat-streaming.md](chat-streaming.md)。
 - 记忆测试覆盖：提炼证据/目标校验、自动保存与候选、候选接受/拒绝、更新目标版本、跨会话注入、scope 隔离、off 模式、手动 CRUD/版本冲突/归档、用户隔离、非流式补全客户端。
 - 集成测试使用真实 PostgreSQL、Elasticsearch、MinIO 和临时数据库/索引/桶；Embedding 与对话模型由假替身提供，不消耗外部额度。
 - 前端 `npm run build` 通过。

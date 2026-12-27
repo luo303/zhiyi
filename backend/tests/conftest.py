@@ -105,7 +105,11 @@ def fake_models(monkeypatch):
     def fake_embed_query(text):
         return [0.01] * 1024
 
-    def fake_stream_chat_completion(*, base_url, api_key, model, messages, max_tokens):
+    from app.clients.llm import ChatDelta
+
+    async def fake_stream_chat_completion(
+        *, base_url, api_key, model, messages, max_tokens, cancel_event=None
+    ):
         fake.chat_calls.append(
             {
                 "base_url": base_url,
@@ -115,7 +119,7 @@ def fake_models(monkeypatch):
                 "max_tokens": max_tokens,
             }
         )
-        yield "根据课程资料，等价类划分是一种黑盒测试方法[1]。"
+        yield ChatDelta(content="根据课程资料，等价类划分是一种黑盒测试方法[1]。")
 
     def fake_complete_chat_completion(*, base_url, api_key, model, messages, max_tokens):
         call = {

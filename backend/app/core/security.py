@@ -45,6 +45,7 @@ def decode_access_token(token: str, settings: Settings) -> int | None:
             token,
             settings.app_secret_key.get_secret_value(),
             algorithms=["HS256"],
+            leeway=2,
             options={"require": ["exp", "sub"]},
         )
         return int(payload["sub"])

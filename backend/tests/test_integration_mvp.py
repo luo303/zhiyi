@@ -419,10 +419,12 @@ def test_study_flow(client, fake_models, monkeypatch):
     url = f"/api/v1/conversations/{conv}"
     deck = f"/api/v1/courses/{course}/study"
 
-    def stream(**kwargs):
+    from app.clients.llm import ChatDelta
+
+    async def stream(**kwargs):
         assert "用户本轮指定格式：小测" in kwargs["messages"][0]["content"]
-        yield "|题目|A|B|C|正解|解析|来源|\n|---|---|---|---|---|---|---|\n"
-        yield "|等价类划分属于？|黑盒|白盒|灰盒|A|黑盒测试方法|[1]|"
+        yield ChatDelta(content="|题目|A|B|C|正解|解析|来源|\n|---|---|---|---|---|---|---|\n")
+        yield ChatDelta(content="|等价类划分属于？|黑盒|白盒|灰盒|A|黑盒测试方法|[1]|")
 
     monkeypatch.setattr(chat, "stream_chat_completion", stream)
     res = client.post(url + "/messages", headers=owner, json={"content": QUESTION, "mode": "quiz"})
@@ -463,8 +465,10 @@ def test_card_scope_follows_current_version(client, fake_models, monkeypatch):
     upload = f"/api/v1/courses/{course}/documents?previous_id={doc}"
     file = {"file": ("软件测试.md", b"# update\nCurrent material only")}
 
-    def stream(**kwargs):
-        yield "|问题|答案|来源|\n|---|---|---|\n|提问|回答|[1]|"
+    from app.clients.llm import ChatDelta
+
+    async def stream(**kwargs):
+        yield ChatDelta(content="|问题|答案|来源|\n|---|---|---|\n|提问|回答|[1]|")
 
     monkeypatch.setattr(chat, "stream_chat_completion", stream)
 

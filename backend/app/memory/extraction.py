@@ -220,6 +220,7 @@ def _fetch_completed_turns(owner_id: int, conversation_id: int) -> list[dict[str
                   SELECT 1 FROM messages a
                   WHERE a.conversation_id = m.conversation_id
                     AND a.role = 'assistant'
+                    AND a.status = 'completed'
                     AND a.id > m.id
                     AND NOT EXISTS (
                         SELECT 1 FROM messages u2

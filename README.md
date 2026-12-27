@@ -2,7 +2,7 @@
 
 以课程资料为事实边界的课程问答助手，实训/演示项目。
 
-> **当前状态（2026-12-26）：已支持课程智能界面、练习、文档版本管理、长期记忆与检索评测（v1/v2）。** 已打通注册登录、课程、文档上传到 MinIO、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PostgreSQL 切片事实与 Elasticsearch 混合检索、每课程多会话、BYOK 对话模型、SSE 流式回答、引用映射、跨会话长期记忆和 React 前端；并基于全部 9 份授权课件建立了 v1 40 题基线，扩充到 v2 120 题（含不可回答题）的 RAG 检索黄金集与可复现评测脚本。
+> **当前状态（2026-12-27）：已支持对话流式思考与停止恢复、课程智能界面、练习、文档版本管理、长期记忆与检索评测（v1/v2）。** 已打通注册登录、课程、文档上传到 MinIO、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PostgreSQL 切片事实与 Elasticsearch 混合检索（`msearch` 单次往返 BM25+向量+RRF）、每课程多会话、BYOK 对话模型（被动解析思考过程并流式展示、停止立即断开上游并保存部分回答）、后端引用映射、跨会话长期记忆和 React 前端；并基于全部 9 份授权课件建立了 v1 40 题基线，扩充到 v2 120 题（含不可回答题）的 RAG 检索黄金集与可复现评测脚本。
 >
 > 暂不包含：OCR、持久化后台任务。
 
@@ -15,10 +15,10 @@
 - **[学习界面](docs/study.md)**：输入学习主题，选择自动、对比、步骤、复习卡或小测。点击正文引用可展开对应版本的切片。复习页按课程汇总当前版本的练习，支持翻卡、单选判分和再练。需要模型遵循表格格式，无法解析时显示原回答。
 - **解析格式**：PDF（文本型，不含 OCR）、Markdown、PPTX、DOCX；失败文档可重试。
 - **问答**：每个课程可有多个会话；每次提问按课程做 BM25 + 向量混合召回（RRF 融合），由用户自己配置的 OpenAI 兼容对话模型生成回答。
-- **引用与流式输出**：SSE 流式返回 token；回答中的 `[n]` 由后端映射到本次检索到的真实切片；对话页展示引用资料和片段摘要。
+- **引用与流式输出**：SSE 流式返回思考增量（`reasoning`）与正文增量（`token`）以及阶段状态与心跳；思考面板流式展开、完成后收起并显示思考耗时；正文平滑打字机 + Markdown 限帧渲染，引用角标可点击展开对应切片；点击停止立即关闭上游模型连接，已输出的部分回答持久化保存（`status='stopped'`，刷新后仍在，不生成练习、不参与记忆提炼）；切换会话/切面板不中断流式生成，多个会话可并行生成。详见 [docs/chat-streaming.md](docs/chat-streaming.md)。
 - **BYOK 对话模型**：用户在“模型设置”中填写 OpenAI Chat Completions 兼容接口、模型和 API Key；Key 使用 Fernet 加密保存在服务端，接口不回显。
 - **长期记忆**：每轮回答完成后，后台从已完成的用户发言中提炼跨会话记忆（个人画像、偏好、习惯、目标、项目/课程事实、协作规则）；支持 `auto / suggest / off` 三种模式、候选确认、版本与来源证据、手工新增/编辑/归档。后续对话会自动注入稳定画像和相关记忆；记忆只用于个性化，不是课程事实，也不进入课程引用映射。“记忆”页可查看画像、全部记忆和历史版本、待确认候选。
-- **[前端界面](docs/frontend.md)**：深浅主题、课程画廊与列表、侧栏导航、移动端资料视图。GSAP 负责页面和图标动效，支持系统减少动态效果设置。
+- **[前端界面](docs/frontend.md)**：深浅主题、课程画廊与列表、侧栏导航（含后台生成会话指示圆点）、移动端适配、按需分包（Markdown 与练习组件不进入课程页首屏包）、回到底部按钮、GSAP 动效与系统减少动态效果支持。
 
 ## 技术栈
 
@@ -57,7 +57,8 @@ flowchart LR
         ESG -->|按课程过滤| R
         R --> CTX[证据与引用映射]
         CTX --> LLM[用户 BYOK<br/>OpenAI 兼容模型]
-        LLM --> S[SSE 流式回答 + 引用]
+        LLM --> S["SSE 流式：思考 reasoning + 正文 token<br/>+ 引用 citations + 完成 done"]
+        S -->|停止/断连：部分正文落库| PGF
     end
     subgraph memory[长期记忆]
         M[(PostgreSQL<br/>记忆/版本/证据/候选 + pgvector)]
@@ -83,13 +84,15 @@ flowchart LR
 │   ├── migrations/     # 0001_name.up.sql / down.sql
 │   └── tests/
 ├── frontend/
-│   └── src/pages/      # 登录注册、课程、课程详情、记忆、模型设置
+│   └── src/
+│       ├── chat/     # live store（按会话隔离流式状态）、打字机、限帧、练习预览与流式编排
+│       └── pages/    # 登录注册、课程、课程详情、思考面板、视口、记忆、模型设置
 ├── eval/               # 检索黄金集、评测脚本与结果
 ├── deploy/
 │   ├── compose.infra.yml
 │   └── elasticsearch/  # Elasticsearch + IK Dockerfile
 ├── courseware/         # 经授权的课件样例
-├── docs/               # 技术方案与评测报告（mvp.md、memory.md、retrieval-eval.md、retrieval-eval-v2.md）
+├── docs/               # 技术方案与评测报告（chat-streaming.md、mvp.md、memory.md、retrieval-eval.md、retrieval-eval-v2.md）
 ├── AGENTS.md
 └── requirements.txt
 ```
@@ -113,7 +116,8 @@ docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env up -d
 
 # 4. 执行数据库迁移（服务启动时不会自动迁移）
 PYTHONPATH=backend .venv/bin/python -m app.db.migrate up
-# 迁移 0005 会启用 PostgreSQL vector 扩展；compose 已使用 pgvector/pgvector:pg16 镜像
+# 迁移 0005 会启用 PostgreSQL vector 扩展（compose 已使用 pgvector/pgvector:pg16 镜像）；
+# 0008/0009 为 messages 增加 reasoning、reasoning_ms 与 status 列
 
 # 5. 启动 API
 .venv/bin/python -m uvicorn app.main:app --app-dir backend --reload
@@ -147,7 +151,7 @@ cd frontend && npm install && npm run dev
 
 ## 数据库迁移
 
-0006 引入文档版本，0007 引入练习。已有原生迁移的环境执行 up 至 7。重构前的 Alembic 表与当前迁移不兼容，请使用独立数据库、ES 索引前缀和 MinIO 桶，保留旧数据。
+0006 引入文档版本，0007 引入练习，0008/0009 引入消息思考内容、思考耗时与完成状态。已有原生迁移的环境执行 `up` 至 9。重构前的 Alembic 表与当前迁移不兼容，请使用独立数据库、ES 索引前缀和 MinIO 桶，保留旧数据。
 
 迁移文件在 `backend/migrations/`，命名与 GoForge 一致：`0001_name.up.sql` / `0001_name.down.sql`。执行器以 `schema_migrations` 记录版本和 dirty 状态，先标记 dirty，再在事务中执行 SQL，成功后清除 dirty；中途失败保留 dirty 以便人工恢复。
 
@@ -167,11 +171,13 @@ PYTHONPATH=backend .venv/bin/python -m pytest -q
 # 全量测试：需要本地基础设施健康，并会创建/清理临时数据库、ES 索引和 MinIO bucket
 ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q
 
-# 前端类型检查、生产构建与 SSE 测试（Node 24）
-cd frontend && npm run build && node --test tests/stream.test.mjs
+# 前端类型检查、生产构建与流式/状态单元测试（Node 24）
+cd frontend && npm run build && node --test tests/*.mjs
 ```
 
-集成测试用假的 Embedding 和 LLM 替身（包括记忆提炼的非流式模型响应），不会调用真实模型额度。当前全量测试为 53 passed（单元测试 35 passed、18 skipped）。检索评测的版本索引、命令与结果见 [eval/README.md](eval/README.md)；v2 方法与完整分析见 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)。
+集成测试用假的 Embedding 和 LLM 替身（包括记忆提炼的非流式模型响应与本地假 OpenAI 流式 uvicorn 服务），不会调用真实模型额度。当前全量测试为 **63 passed**（仅单元测试为 **43 passed, 20 skipped**），前端 Node 测试 **21 passed**。检索评测的版本索引、命令与结果见 [eval/README.md](eval/README.md)；v2 方法与完整分析见 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)。
+
+本次将 ES 两次串行 `search` 合并为单次 `msearch`（BM25/kNN 查询体与 RRF 排序逻辑未变），未重跑检索黄金集，v1/v2 评测文件保持原样。
 
 ### Elasticsearch 中文分词
 
@@ -211,6 +217,8 @@ PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval.py --run --output ev
 ## 已知限制（MVP）
 
 - 不支持扫描版 PDF / OCR；解析不到文本会标记失败。
+- 思考展示为被动解析：只有上游模型实际返回 `reasoning_content` / `reasoning` 或正文开头 `<think>` 标签时才显示思考内容，不额外传开启思考的参数、不伪造思考。
+- 停止或断连时仅当已有非空正文才落库 `stopped` 部分回答；纯检索/纯思考阶段中断只保留用户提问。API 进程被强杀（非优雅断开）时在途内存中的增量不会自动落库。
 - 文档处理在 API 进程的 `BackgroundTasks` 中执行；进程处理中被重启时，文档可能停留在“处理中”，没有自动恢复。
 - 长期记忆提炼同样在进程内 `BackgroundTasks` 中执行，没有持久化队列或自动对账；进程在提炼完成前退出时，未处理的轮次会在之后同一会话对话触发时补处理。
 - 记忆提炼每轮回答通常额外调用一次用户 BYOK 模型；单批最多处理 8 条已完成用户发言、最多处理 6 条提案，没有延迟批量、窗口收缩/续写或速率限制。
@@ -224,7 +232,7 @@ PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval.py --run --output ev
 
 ## 开发规范
 
-开发规范、提交要求和技术方案文档规则见 [AGENTS.md](AGENTS.md)；基础 MVP 技术方案见 [docs/mvp.md](docs/mvp.md)，长期记忆技术方案见 [docs/memory.md](docs/memory.md)，检索评测报告见 [docs/retrieval-eval.md](docs/retrieval-eval.md)（v1 基线）和 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)（v2 当前）。
+开发规范、提交要求和技术方案文档规则见 [AGENTS.md](AGENTS.md)；对话流式与性能方案见 [docs/chat-streaming.md](docs/chat-streaming.md)，基础 MVP 技术方案见 [docs/mvp.md](docs/mvp.md)，长期记忆技术方案见 [docs/memory.md](docs/memory.md)，检索评测报告见 [docs/retrieval-eval.md](docs/retrieval-eval.md)（v1 基线）和 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)（v2 当前）。
 
 ## 课件资料
 

@@ -2,14 +2,8 @@ import { useEntrance } from '../Motion'
 import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, RotateCw, Library } from 'lucide-react'
 import { attempt, errorMessage, getStudy } from '../api'
-import type { Citation, StudyItem } from '../types'
-
-export function Source({ source }: { source: Citation }) {
-  return <details className="source" data-source={source.index}>
-    <summary>[{source.index}] {source.document_title}{source.document_version && ` v${source.document_version}`} · {source.locator}</summary>
-    {source.snippet}
-  </details>
-}
+import type { StudyItem } from '../types'
+import { Source } from './Source'
 
 export function Deck({ items, courseId }: {items: StudyItem[]; courseId: number}) {
   const [index, setIndex] = useState(0)

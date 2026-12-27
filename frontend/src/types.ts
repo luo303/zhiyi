@@ -54,13 +54,26 @@ export type Citation = {
   snippet: string
 }
 
+export type MessageStatus = "completed" | "stopped" | "failed"
+
 export type Message = {
   id: number | string
   role: "user" | "assistant"
   content: string
+  reasoning?: string
+  status?: MessageStatus
   citations: Citation[]
   created_at?: string
   items?: StudyItem[]
+  /** Live-turn-only rendering hints; absent on persisted messages. */
+  streaming?: boolean
+  error?: string
+  phase?: string
+  citationsVerified?: boolean
+  mode?: Mode
+  reasoningMs?: number
+  reasoningStartedAt?: number
+  elapsedMs?: number
 }
 
 export type Conversation = {

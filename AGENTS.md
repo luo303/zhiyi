@@ -4,9 +4,9 @@
 
 知忆是实训/演示项目：以课程资料为事实边界，完成文档入库、混合检索问答和跨会话长期记忆，并按课程组织数据。
 
-当前已实现：注册登录、课程、文档上传（MinIO）、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PG 切片事实 + ES 混合索引、每课程多会话、BYOK 对话模型、SSE 流式回答、后端引用映射、跨会话长期记忆（自动提炼、候选确认、版本/证据、画像与相关记忆注入、记忆管理页）和 React 前端；并建立了课程资料检索黄金集与隔离评测脚本：v1 40 题基线保留，v2 扩到 120 题（含不可回答题），见 `eval/README.md`。
+当前已实现：注册登录、课程、文档上传（MinIO）、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PG 切片事实 + ES 混合索引（`msearch` 单次往返 BM25 + kNN + RRF）、每课程多会话、BYOK 对话模型、SSE 流式思考与正文（`reasoning` / `token`）、思考面板与完成耗时展示、停止立即断开上游并保存部分回答（`stopped`）、按会话隔离的 live store（切会话不断流、多会话并发）、后端引用映射、跨会话长期记忆（自动提炼、候选确认、版本/证据、画像与相关记忆注入、记忆管理页）和 React 前端；并建立了课程资料检索黄金集与隔离评测脚本：v1 40 题基线保留，v2 扩到 120 题（含不可回答题），见 `eval/README.md`。
 
-已支持课程智能回答（Markdown 对比表、步骤、复习卡与小测）、按课程复习和文档版本切换与整组删除。详见 `docs/study.md`、`docs/document-versions.md`。
+已支持课程智能回答（Markdown 对比表、步骤、复习卡与小测）、按课程复习和文档版本切换与整组删除。详见 `docs/chat-streaming.md`、`docs/study.md`、`docs/document-versions.md`。
 
 暂不包含：OCR、持久化后台任务；长期记忆当前不支持按会话关闭、置顶/到期、ES 记忆索引和持久化提炼队列。
 
@@ -18,7 +18,7 @@
 - 课程检索：Elasticsearch 8.15 + IK 中文分词插件（`ik_max_word` / `ik_smart`），BM25 + 向量 + RRF 混合召回。
 - 记忆检索：PostgreSQL 关键词 + pgvector（RRF）；记忆状态与向量同库，不写 ES 记忆索引。
 - Embedding：平台内置 SiliconFlow `BAAI/bge-m3`，1024 维，密钥只在 env。
-- 对话模型：由用户在页面配置 BYOK，仅支持 OpenAI Chat Completions 协议；API Key 使用 Fernet 加密保存、不回显。聊天用流式回答；长期记忆提炼使用同一配置做后台非流式调用。
+- 对话模型：由用户在页面配置 BYOK，仅支持 OpenAI Chat Completions 协议；API Key 使用 Fernet 加密保存、不回显。聊天用流式回答，被动解析 `reasoning_content`/`reasoning` 及正文开头 `<think>` 标签（不向请求体传 `enable_thinking` 等额外参数）；长期记忆提炼使用同一配置做后台非流式调用。
 - 长期记忆：用户级跨会话数据存 PostgreSQL（`memories` / `memory_versions` / `memory_evidence` / `memory_candidates` / `memory_settings` / `memory_extractions` / `memory_vectors`）；记忆向量由平台 Embedding 生成并存入 pgvector；模式 `auto / suggest / off`；提炼和注入的具体规则见 `docs/memory.md`。
 - 文档解析：`pypdf`、`python-pptx`、`python-docx`；扫描版 PDF / OCR 暂不支持。
 - 前端：React 19 + TypeScript + Vite 8，位于 `frontend/`。使用 GSAP、Lucide React、react-markdown 和 remark-gfm，界面与动效实现见 `docs/frontend.md`。
@@ -39,8 +39,11 @@ PostgreSQL 是业务、文档切片与长期记忆的来源；Elasticsearch 索�
 
 - 所有资源访问都要校验当前用户和课程的归属。
 - 聊天检索和课程练习只使用当前版本，历史引用保留快照。新版成功后事务切换，整组删除先停用再清理。练习题必须绑定本轮后端映射的切片，前端不执行模型生成的代码。
-- 引用必须由后端映射到本次检索到的真实文档片段，不让模型编造来源。
+- 引用必须由后端映射到本次检索到的真实文档片段，不让模型编造来源；模型思考内容里的编号不生成引用。
 - 课程证据不足时明确说明，不用通用知识冒充课程答案。
+- 思考内容（`reasoning`）只用于展示与落库展示字段，绝不拼入下一轮 prompt 的 assistant 历史，也不参与引用映射、练习生成或记忆提炼。
+- 消息 `status` 为 `completed / stopped / failed`（0008/0009）：仅 `completed` 才生成练习（`save_study`）并作为记忆提炼来源（`_fetch_completed_turns` 同时过滤 `a.status = 'completed'`，因为客户端断开后 Starlette 仍会执行 `BackgroundTasks`）。停止/断连只在已有非空正文时落库 `stopped` 部分回答，并必须立即取消上游 LLM 任务、关闭上游 HTTP 连接。
+- 前端流式状态按 `conversationId` 隔离存放于 `frontend/src/chat/live.ts`（切换会话不中断流）；`react-markdown` 的 `components` 映射必须保持模块常量（动态数据走 Context），防止每次渲染重建 Markdown DOM；打字机用定时器而非纯 rAF，Markdown 限帧用 leading+trailing throttle（不能每 token 重置 setTimeout）。详见 `docs/chat-streaming.md`。
 - 写操作必须留在所属用户/课程范围内；BYOK 密钥不写日志、不回显、不进入前端。
 - 长期记忆资源一律按用户隔离：记忆、候选、证据、版本、向量和模式都必须校验当前用户归属；跨用户访问返回 404。
 - 记忆提炼只从已完成回答的用户发言中提取，不把助手发言当作用户事实；证据必须是来源用户消息的连续原文；**不自动保存推断、修改、规则和敏感内容**，它们进入待确认候选。
@@ -65,7 +68,7 @@ backend/app/memory/      # 长期记忆存储、提炼、检索、候选与模�
 backend/migrations/      # 原生 SQL 迁移（up/down）
 backend/tests/           # 单元与集成测试
 eval/                    # 检索黄金集、版本化评测脚本、结果与索引（README.md）
-frontend/                # React + TypeScript + Vite
+frontend/                # React + TypeScript + Vite（流式状态与工具在 frontend/src/chat/）
 deploy/compose.infra.yml # PostgreSQL + Elasticsearch + MinIO
 deploy/elasticsearch/    # 带 IK 的 Elasticsearch 镜像
 courseware/              # 经授权的课件数据
@@ -91,8 +94,8 @@ PYTHONPATH=backend .venv/bin/python -m app.db.migrate up
 
 # 前端
 cd frontend && npm install && npm run dev
-# 前端构建和流式协议测试（在 frontend 下，Node 24）
-npm run build && node --test tests/stream.test.mjs
+# 前端构建和流式/状态测试（在 frontend 下，Node 24）
+npm run build && node --test tests/*.mjs
 
 # 测试
 PYTHONPATH=backend .venv/bin/python -m pytest -q

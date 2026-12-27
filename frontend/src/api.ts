@@ -16,6 +16,7 @@ import type {
   MemorySettings,
   MemoryVersion,
 } from "./types"
+import { resetLiveStore } from "./chat/live.ts"
 
 const API_BASE = '/api/v1'
 const TOKEN_KEY = 'zhiyi_token'
@@ -35,6 +36,7 @@ export function getToken(): string | null {
 }
 
 export function setToken(token: string | null): void {
+  resetLiveStore()
   if (token) {
     window.localStorage.setItem(TOKEN_KEY, token)
   } else {
@@ -191,37 +193,74 @@ export function createConversation(courseId: number): Promise<Conversation> {
   })
 }
 
-export function getConversation(conversationId: number): Promise<ConversationDetail> {
-  return apiFetch(`/conversations/${conversationId}`)
+export async function getConversation(conversationId: number): Promise<ConversationDetail> {
+  type RawMessage = Omit<import('./types').Message, 'reasoningMs'> & { reasoning_ms?: number }
+  const detail = await apiFetch<Omit<ConversationDetail, 'messages'> & { messages: RawMessage[] }>(`/conversations/${conversationId}`)
+  return {
+    ...detail,
+    messages: detail.messages.map(({ reasoning_ms, ...rest }) => ({
+      ...rest,
+      reasoningMs: typeof reasoning_ms === 'number' ? reasoning_ms : 0,
+    })),
+  }
+}
+
+export type DonePayload = {
+  conversation_id: number
+  message_id: number
+  content: string
+  reasoning: string
+  citations: Citation[]
+  items: StudyItem[]
+  status: 'completed' | 'stopped' | 'failed'
+  elapsed_ms: number
+  reasoning_ms: number
 }
 
 export type StreamHandlers = {
   onToken: (delta: string) => void
   onCitations: (citations: Citation[]) => void
-  onDone: (payload: { conversation_id: number; message_id: number; items: StudyItem[] }) => void
+  onDone: (payload: DonePayload) => void
   onError: (message: string) => void
+  onStatus?: (stage: string) => void
+  onUser?: (messageId: number) => void
+  onSources?: (citations: Citation[]) => void
+  onReasoning?: (delta: string) => void
 }
 
-function handleStreamBlock(block: string, handlers: StreamHandlers) {
+function handleStreamBlock(block: string, handlers: StreamHandlers): boolean {
   let eventName = 'message'
   let data = ''
   for (const line of block.split('\n')) {
     if (line.startsWith('event:')) {
       eventName = line.slice(6).trim()
     } else if (line.startsWith('data:')) {
-      const piece = line.slice(5).trim()
-      data = data ? `${data}\n${piece}` : piece
+      const piece = line.slice(5)
+      data = data ? `${data}\n${piece.replace(/^ /, '')}` : piece.replace(/^ /, '')
     }
   }
-  if (!data) return
-  const payload = JSON.parse(data)
-  if (eventName === 'token') handlers.onToken(payload.delta)
-  else if (eventName === 'citations') handlers.onCitations(payload.citations ?? [])
-  else if (eventName === 'done') {
-    handlers.onDone(payload)
-    return true
+  if (!data) return false
+  let payload: Record<string, unknown>
+  try {
+    payload = JSON.parse(data)
+  } catch {
+    throw new ApiError('对话流数据格式错误', 0)
   }
-  else if (eventName === 'error') handlers.onError(payload.message ?? '对话处理失败')
+  if (eventName === 'token') handlers.onToken(String(payload.delta ?? ''))
+  else if (eventName === 'reasoning') handlers.onReasoning?.(String(payload.delta ?? ''))
+  else if (eventName === 'status') handlers.onStatus?.(String(payload.stage ?? ''))
+  else if (eventName === 'user' && typeof payload.message_id === 'number') handlers.onUser?.(payload.message_id)
+  else if (eventName === 'sources') handlers.onSources?.((payload.citations as Citation[]) ?? [])
+  else if (eventName === 'citations') handlers.onCitations((payload.citations as Citation[]) ?? [])
+  else if (eventName === 'done') {
+    handlers.onDone(payload as unknown as DonePayload)
+    return true
+  } else if (eventName === 'error') {
+    const message = String(payload.message ?? '对话处理失败')
+    handlers.onError(message)
+    throw new ApiError(message, 0)
+  }
+  return false
 }
 
 export async function streamMessage(

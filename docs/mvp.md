@@ -2,7 +2,7 @@
 
 日期：2026-12-25
 
-> 说明：本文记录基础 MVP 链路及其当时的验证状态。跨会话长期记忆已在后续迭代加入，见 [memory.md](memory.md)；涉及长期记忆的数据结构、接口和限制以 memory.md 为准。
+> 说明：本文记录基础 MVP 链路及其当时的验证状态。跨会话长期记忆已在后续迭代加入，见 [memory.md](memory.md)；涉及长期记忆的数据结构、接口和限制以 memory.md 为准。对话流式（思考过程、`status`/`user`/`sources` 事件、停止落库、检索 `msearch` 合并）已升级，最新真实实现以 [chat-streaming.md](chat-streaming.md) 为准。
 
 ## 目标与范围
 
@@ -90,7 +90,7 @@ sequenceDiagram
 - 融合：BM25 与向量各自取候选（默认 20），按 `1/(60+rank)` 累加后取前 8。
 - 证据编号从 1 开始，通过 system prompt 要求模型用 `[n]` 引用；后端用正则提取编号，只映射到本次检索到的真实切片，越界编号不生成引用。
 - 无就绪文档或无检索命中时，不调用对话模型，直接流式返回明确的资料不足提示。
-- SSE 事件：`token`（增量文本）、`citations`（后端映射的来源）、`done`（message_id）、`error`（对话模型调用/保存失败）。
+- SSE 事件：当前完整事件表（`status`、`user`、`sources`、`reasoning`、`token`、`citations`、`done`、`error` 与心跳 `: ping`）见 [chat-streaming.md](chat-streaming.md)。
 - 会话历史只用于当前会话的上下文，不是长期记忆；长期记忆由独立模块管理，并在回答时与课程证据一起注入，见 [memory.md](memory.md)。
 
 ## BYOK 对话模型
@@ -111,7 +111,7 @@ sequenceDiagram
 | `chunks` | 切片事实 | `document_id`、`course_id`、`seq`、`content`、`locator`、`page`、`slide` |
 | `chat_model_settings` | BYOK 配置 | `user_id`、`base_url`、`model`、`api_key_ciphertext` |
 | `conversations` | 课程下的会话（可多个） | `course_id`、`owner_id`、`title` |
-| `messages` | 会话消息 | `conversation_id`、`role`、`content`、`citations(jsonb)` |
+| `messages` | 会话消息 | `conversation_id`、`role`、`content`、`reasoning`、`reasoning_ms`、`status`（0008/0009 新增）、`citations(jsonb)` |
 
 基础 MVP 中切片向量不落 PostgreSQL；Elasticsearch 是课程切片向量与全文索引，可从 `chunks` 重新调用 Embedding 重建。长期记忆加入后，记忆向量保存在 PostgreSQL 的 `memory_vectors`（pgvector），课程切片向量仍在 Elasticsearch。
 

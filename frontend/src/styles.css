@@ -166,7 +166,11 @@ dialog[open],.explanation,.memory-create,.history-wrap,.source[open],.revision,.
 .switcher svg,.tools svg,.search svg,.segmented svg { width:16px;height:16px }
 .threads,.documents { display:grid;grid-template-columns:minmax(0,1fr);gap:5px }
 .workspace aside .btn-block { color:var(--accent);margin-bottom:12px;background:var(--shade);border-color:transparent }
-.thread { display:block;text-align:left;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;padding:10px 13px;border-radius:10px;color:var(--muted) }
+.thread { display:flex;align-items:center;gap:8px;text-align:left;padding:10px 13px;border-radius:10px;color:var(--muted);min-width:0 }
+.thread-title { flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.thread.is-generating { color:var(--text) }
+.live-dot { flex:none;width:7px;height:7px;border-radius:50%;background:var(--primary);box-shadow:0 0 8px var(--primary);animation:pulse .9s ease-in-out infinite alternate }
+.live-hint { font-size:12px }
 .thread[aria-current=true],.thread:hover,.tools button:hover,.tab:hover { background:var(--hover);color:var(--text) }
 .documents details { border-bottom:1px solid var(--line);font-size:13px;padding:12px 4px;overflow-wrap:anywhere }
 .documents summary span { flex:1 }
@@ -179,7 +183,38 @@ dialog[open],.explanation,.memory-create,.history-wrap,.source[open],.revision,.
 .chat { min-height:0;display:flex;flex-direction:column }
 .chat-heading { padding:21px 26px;font-size:14px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--muted);border-bottom:1px solid var(--line) }
 .scroll,.review { overflow:auto;overscroll-behavior:contain }
-.scroll { flex:1 }
+.scroll { flex:1;min-height:0 }
+.viewport-shell { position:relative;flex:1;min-height:0;display:flex;flex-direction:column }
+.viewport-shell .scroll { width:100% }
+.review-scroll { flex:1;min-height:0;overflow:auto;overscroll-behavior:contain }
+.review-scroll .review { overflow:visible }
+.jump-bottom { position:absolute;right:max(5%,calc(50% - 355px));bottom:18px;width:38px;height:38px;border-radius:50%;
+  background:var(--float);border:1px solid var(--line);box-shadow:0 8px 24px #0004;color:var(--accent);z-index:2 }
+.jump-bottom:hover { background:var(--surface) }
+.answer-wrap { display:flex;flex-direction:column;gap:10px;min-width:0 }
+.turn-flag { font-size:12px;color:var(--muted) }
+.turn-flag.failed { color:var(--danger) }
+.source-list { display:flex;flex-direction:column }
+.reasoning-panel { border:1px solid var(--line);border-left:2px solid var(--accent);border-radius:12px;background:var(--soft);overflow:hidden }
+.reasoning-panel.is-streaming { border-left-color:var(--primary);background:linear-gradient(90deg,var(--shade),var(--soft) 45%) }
+.reasoning-toggle { width:100%;justify-content:flex-start;padding:9px 13px;font-size:13px;color:var(--muted);gap:8px }
+.reasoning-toggle:hover { color:var(--text) }
+.reasoning-toggle>svg:first-child { color:var(--accent) }
+.reasoning-status,.reasoning-done { font-size:13px;font-variant-numeric:tabular-nums }
+.reasoning-panel.is-streaming .reasoning-status { color:var(--text) }
+.reasoning-chevron { margin-left:auto;transition:rotate .22s }
+.reasoning-chevron.open { rotate:180deg }
+.spin-icon { animation:spin 1.1s linear infinite;color:var(--accent) }
+@keyframes spin { to { transform:rotate(360deg) } }
+.reasoning-body { max-height:210px;overflow:auto;padding:0 14px 12px 36px;color:var(--muted);font-size:13px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere }
+.plain { white-space:pre-wrap }
+.answer { min-width:0 }
+.answer ul,.answer ol { padding-left:1.4em;margin:.5em 0 }
+.steps .tools { margin:.4em 0 }
+.stream-caret { display:inline-block;width:8px;height:1.05em;vertical-align:-0.16em;margin-left:3px;border-radius:2px;background:var(--accent);animation:pulse .8s ease-in-out infinite alternate }
+.study-stream-preview { padding:16px 20px;border:1px dashed var(--line);border-radius:14px;background:var(--soft) }
+.study-stream-preview ol { margin:8px 0 0;padding-left:1.4em;line-height:1.8 }
+.send.stop svg { fill:currentColor }
 .transcript,.dock,.review { width:min(90%,790px);margin:auto }
 .transcript { display:flex;flex-direction:column;gap:28px;padding:30px 0 44px;line-height:1.9;overflow-wrap:anywhere }
 .review { margin:0 auto;padding:45px 0 }
@@ -293,7 +328,7 @@ dialog[open],.explanation,.memory-create,.history-wrap,.source[open],.revision,.
   .transcript,.dock,.review { width:93% }
   .switcher { margin:9px 0 }
   .threads { display:flex;overflow:auto }
-  .thread,.workspace aside .btn-block { flex:none;width:auto;max-width:175px;font-size:13px;white-space:nowrap;padding:7px 10px;height:34px;margin:0 }
+  .thread,.workspace aside .btn-block { flex:none;width:auto;max-width:175px;font-size:13px;padding:7px 10px;height:34px;margin:0 }
   .documents { padding-bottom:6px }
   .welcome { margin-top:1vh }
   .welcome .art { width:18vh }

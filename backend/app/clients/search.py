@@ -135,6 +135,23 @@ def _fused_hits(response: dict[str, Any]) -> list[dict[str, Any]]:
     return hits if isinstance(hits, list) else []
 
 
+def _msearch_part(response: dict[str, Any]) -> dict[str, Any] | None:
+    error = response.get("error")
+    if not error:
+        return response
+    reason = ""
+    if isinstance(error, dict):
+        reason = str(error.get("type") or "")
+        nested = error.get("caused_by")
+        if isinstance(nested, dict):
+            reason += " " + str(nested.get("type") or "")
+    elif isinstance(error, str):
+        reason = error
+    if "index_not_found_exception" in reason:
+        return None
+    raise SearchError("Elasticsearch 检索失败")
+
+
 def search_hybrid(
     *,
     course_id: int,
@@ -144,7 +161,7 @@ def search_hybrid(
     candidate_k: int,
     top_k: int,
 ) -> list[dict[str, Any]]:
-    """BM25 + dense vector recall, fused with RRF; returns top_k contexts."""
+    """BM25 + dense vector recall via one msearch request, fused with RRF."""
     if not document_ids:
         return []
     settings = get_settings()
@@ -154,34 +171,50 @@ def search_hybrid(
         {"term": {"course_id": course_id}},
         {"terms": {"document_id": document_ids}},
     ]
+    # msearch takes NDJSON header/body pairs, so body fields use `_source`.
+    bm25_body = {
+        "size": candidate_k,
+        "_source": SOURCE_FIELDS,
+        "query": {
+            "bool": {
+                "filter": filters,
+                "must": [{"match": {"content": {"query": query_text}}}],
+            }
+        },
+    }
+    knn_body = {
+        "size": candidate_k,
+        "_source": SOURCE_FIELDS,
+        "knn": {
+            "field": "embedding",
+            "query_vector": query_vector,
+            "k": candidate_k,
+            "num_candidates": max(50, candidate_k * 3),
+            "filter": {"bool": {"filter": filters}},
+        },
+    }
     try:
-        bm25_response = client.search(
+        raw = client.msearch(
             index=index,
-            query={
-                "bool": {
-                    "filter": filters,
-                    "must": [{"match": {"content": {"query": query_text}}}],
-                }
-            },
-            size=candidate_k,
-            source=SOURCE_FIELDS,
+            searches=[{}, bm25_body, {}, knn_body],
+            allow_no_indices=True,
+            ignore_unavailable=True,
         )
-        knn_response = client.search(
-            index=index,
-            knn={
-                "field": "embedding",
-                "query_vector": query_vector,
-                "k": candidate_k,
-                "num_candidates": max(50, candidate_k * 3),
-                "filter": {"bool": {"filter": filters}},
-            },
-            size=candidate_k,
-            source=SOURCE_FIELDS,
-        )
+        responses = raw.get("responses", [])
+        if len(responses) != 2:
+            raise SearchError("Elasticsearch 检索返回异常")
+        bm25_part = _msearch_part(responses[0])
+        knn_part = _msearch_part(responses[1])
     except NotFoundError:
         return []
+    except SearchError:
+        raise
     except Exception as exc:
         raise SearchError("Elasticsearch 检索失败") from exc
+    finally:
+        client.close()
+    bm25_response = bm25_part or {}
+    knn_response = knn_part or {}
 
     fused: dict[str, dict[str, Any]] = {}
     for rank, hit in enumerate(_fused_hits(bm25_response), start=1):
