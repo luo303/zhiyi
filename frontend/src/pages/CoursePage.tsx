@@ -3,14 +3,14 @@ import { lazy, Suspense, memo, useCallback, useEffect, useMemo, useRef, useState
 import { Link, useParams } from 'react-router-dom'
 import { ArrowUp, ArrowLeft, BookOpen, FileText, Layers, ListOrdered, MessageCircle, Plus, Sparkles, Square, Table2, ListChecks } from 'lucide-react'
 import { createConversation, errorMessage, getConversation, getConversations, getCourse, getModelSettings } from '../api'
-import type { Conversation, Course, Message, Mode } from '../types'
+import type { Citation, Conversation, Course, Message, Mode } from '../types'
 import { getLiveConversationIds, getLiveTurn, subscribeLive } from '../chat/live.ts'
 import { runCourseTurn, stopCourseTurn } from '../chat/run-stream.ts'
 import { mergeHistoryWithLive } from '../chat/turn.ts'
 import Documents from './Documents'
 import ReasoningPanel from './Reasoning'
 import MessageViewport from './MessageViewport'
-import { Source } from './Source'
+import { CitationCard } from './CitationCard'
 
 const Answer = lazy(() => import('./Answer'))
 const Deck = lazy(() => import('./Study').then(m => ({ default: m.Deck })))
@@ -21,7 +21,19 @@ const modes = [
   ['cards', '复习卡', Layers], ['quiz', '小测', ListChecks],
 ] as const
 
-const Bubble = memo(function Bubble({ message, courseId }: { message: Message; courseId: number }) {
+type CitationPopover = {
+  messageKey: number | string
+  citations: Citation[]
+  index: number
+  anchor: HTMLButtonElement
+}
+
+const Bubble = memo(function Bubble({ message, courseId, activeCitationIndex, onSelectCitation }: {
+  message: Message
+  courseId: number
+  activeCitationIndex: number | null
+  onSelectCitation: (messageKey: number | string, citations: Citation[], index: number, anchor: HTMLButtonElement) => void
+}) {
   if (message.role === 'user') return <div className="question">{message.content}</div>
 
   const streaming = Boolean(message.streaming)
@@ -30,6 +42,7 @@ const Bubble = memo(function Bubble({ message, courseId }: { message: Message; c
   const hasRunningTool = toolTrace.some(item => item.status === 'running')
   const inThinkingStage = streaming && message.phase !== 'writing' && !message.content
   const showReasoning = reasoning.length > 0 || inThinkingStage || toolTrace.length > 0
+  const citations = message.citations ?? []
 
   return <article className="answer-wrap">
     {showReasoning ? (
@@ -48,16 +61,14 @@ const Bubble = memo(function Bubble({ message, courseId }: { message: Message; c
       ) : (
         <Answer
           content={message.content}
-          citations={message.citations}
+          citations={citations}
           streaming={streaming}
           mode={message.mode ?? 'auto'}
+          activeCitation={activeCitationIndex}
+          onSelectCitation={(index, anchor) => onSelectCitation(message.id, citations, index, anchor)}
         />
       )}
     </Suspense>
-
-    {message.citations.length > 0 && (message.citationsVerified || !streaming) ? (
-      <div className="source-list">{message.citations.map(source => <Source key={source.index} source={source} />)}</div>
-    ) : null}
 
     {message.status === 'stopped' && !streaming ? <p className="turn-flag">已停止生成</p> : null}
     {message.status === 'failed' && !streaming ? <p className="turn-flag failed">回答未完成</p> : null}
@@ -81,7 +92,17 @@ function Workspace({ courseId }: { courseId: number }) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [input, setInput] = useState('')
   const [mode, setMode] = useState<Mode>('auto')
+  const [citationPopover, setCitationPopover] = useState<CitationPopover | null>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
+
+  const closeCitation = useCallback(() => setCitationPopover(null), [])
+  const handleSelectCitation = useCallback((messageKey: number | string, citations: Citation[], index: number, anchor: HTMLButtonElement) => {
+    setCitationPopover(prev => (
+      prev && prev.messageKey === messageKey && prev.index === index && prev.anchor === anchor
+        ? null
+        : { messageKey, citations, index, anchor }
+    ))
+  }, [])
 
   const liveTurn = useSyncExternalStore(subscribeLive, () => getLiveTurn(active))
   const liveIds = useSyncExternalStore(subscribeLive, getLiveConversationIds)
@@ -140,6 +161,7 @@ function Workspace({ courseId }: { courseId: number }) {
 
   function showChat(next: 'chat' | 'documents') {
     setPanel(next)
+    closeCitation()
     if (next === 'chat' && active !== undefined) {
       getConversation(active).then(detail => cacheDetail(detail.id, detail.messages)).catch(() => undefined)
     }
@@ -148,6 +170,7 @@ function Workspace({ courseId }: { courseId: number }) {
   function select(id?: number) {
     if (loading) return
     setActive(id)
+    closeCitation()
     setPanel('chat')
     setInput('')
     setMode('auto')
@@ -224,7 +247,13 @@ function Workspace({ courseId }: { courseId: number }) {
         </div>
         <MessageViewport resetKey={`${active ?? 'new'}:${panel}`}>
           {visibleMessages.map(message => (
-            <Bubble key={message.id} message={message} courseId={courseId} />
+            <Bubble
+              key={message.id}
+              message={message}
+              courseId={courseId}
+              activeCitationIndex={citationPopover?.messageKey === message.id ? citationPopover.index : null}
+              onSelectCitation={handleSelectCitation}
+            />
           ))}
           {!visibleMessages.length && !loading ? (
             <div className="welcome">
@@ -255,6 +284,15 @@ function Workspace({ courseId }: { courseId: number }) {
               </div>
             </div>}
         </div>
+        {citationPopover ? (
+          <CitationCard
+            citations={citationPopover.citations}
+            activeIndex={citationPopover.index}
+            onClose={closeCitation}
+            onSelect={index => setCitationPopover(prev => (prev ? { ...prev, index } : null))}
+            anchorRef={{ current: citationPopover.anchor }}
+          />
+        ) : null}
       </section>}
   </div>
 }

@@ -124,8 +124,8 @@ sequenceDiagram
 | 打字机平滑层 | `src/chat/typewriter.ts` + `useTypewriter.ts`（~60fps 定时器，积压 >120/>280 字每帧 2/3 字追赶） | 网络抖动造成的 token 成簇到达变成均匀输出；**不依赖 `requestAnimationFrame`**（Chrome 在隐藏标签页冻结 rAF），页面不可见时直接对齐当前全文 |
 | 打字机唤醒语义 | `typewriterTick`：追平即停表，`target` 变化且无挂起定时器时立即唤醒 | 避免“追平后定时器退出、新 token 到达无人唤醒”的卡死，同时避免每条 token 重置定时器打乱节拍 |
 | Markdown 限帧 | `createTextThrottle(55ms)`（leading + trailing，窗口内不重置定时器） | 60fps 的 `shown` 状态只有约 18 次/秒进入 `react-markdown`；首字立即渲染，结束立即 `flush` 全文；**非防抖**（防抖在 16ms 连续输入下永不触发，造成饥饿） |
-| 组件引用稳定 | `Answer.tsx` 中模块常量 `MD_COMPONENTS` + `CitationsContext` | 旧实现每次 render 新建 `components` 内联函数，导致 React 卸载重建整棵 `<p>/<table>/<ol>`，流式中途点击的步骤/表格选中态被清空（浏览器实测复现并修复） |
-| 组件拆分懒加载 | `CoursePage.tsx` 用 `lazy` 分别加载 `./Answer` 与 `./Study` | `react-markdown` + `remark-gfm` 单独打入 `Answer` 异步 chunk（约 168 KB / gzip 50 KB），不再进入 `CoursePage` 首屏包（gzip 约 8 KB），消除静态+动态混用导致的分包失效警告 |
+| 组件引用稳定 | `Answer.tsx` 中模块常量 `MD_COMPONENTS` + `CitationsContext` + `CitationActionsContext` + `memo` 的 `MemoizedMarkdown` | 旧实现每次 render 新建 `components` 内联函数，导致 React 卸载重建整棵 `<p>/<table>/<ol>`，流式中途点击的步骤/表格选中态被清空（浏览器实测复现并修复）；动态引用数据与点击回调走 Context 并隔离 AST 解析，点引用角标不重新解析 Markdown |
+| 组件拆分懒加载 | `CoursePage.tsx` 用 `lazy` 分别加载 `./Answer` 与 `./Study` | `react-markdown` + `remark-gfm` 单独打入 `Answer` 异步 chunk（约 168 KB / gzip 50 KB），不再进入 `CoursePage` 首屏包，消除静态+动态混用导致的分包失效警告 |
 | 思考面板轻量渲染 | `src/pages/Reasoning.tsx` + `src/chat/reasoning-timeline.ts` | 纯文本渲染思考内容，按 `reasoning_chars` 偏移把思考文本段与工具调用簇按时间顺序交错串联（不解析 Markdown）；思考/工具阶段默认展开并显示实时计时，正式作答开始或完成后默认收起；手动展开/收起后尊重用户选择不被覆盖 |
 | 记忆化气泡 | `Bubble` / `Answer` 均 `memo` | 只有正在生成的 assistant 气泡重渲染，历史气泡完全跳过 |
 | 视口与回底按钮 | `src/pages/MessageViewport.tsx` | `ResizeObserver` 监听内容尺寸：距底 ≤72px 自动跟随，>160px 显示“回到底部”按钮；用户上滑阅读时不强制拽回底部；隐藏标签页/减少动效时直接跳转 |
@@ -134,7 +134,7 @@ sequenceDiagram
 ### 交互细节取舍
 
 - **生成中界面精简**：检索与思考阶段（正文未出）只展示 `ReasoningPanel`（转圈 + 计时），`Answer` 在正文为空时直接返回 `null`，不在思考框下方重复渲染“正在检索课程资料…”状态行；停止入口只保留输入框（composer）右下角的发送/停止切换按钮，消息下方不再放内联“停止生成”按钮。
-- **部分回答展示**：流式期间引用列表只在 `citationsVerified`（收到最终 `citations`）或完成后展示完整来源；`sources` 事件提供候选供需要时使用，避免模型还没引用就先铺一堆来源。
+- **引用按需查看（不再默认展示底部引用长列表）**：回答底部不再默认铺开 `source-list`，流式期间也不会因候选 `sources` 提前铺来源；用户点击正文（含表格/列表/步骤）中的引用角标 `[n]` 时，弹出精致浮层卡片（`CitationCard.tsx`）展示该引用对应切片的具体内容与来源信息；卡片全局单开、内联 `position: fixed; z-index: 120` 兜底，支持上一处/下一处切换、Esc/外部点击关闭，角标滚出消息滚动区时自动关闭；加粗/标题/引用块里的 `[n]` 同样可点。`sources` 事件仍用于流式阶段更新候选证据，但只有后端最终 `_extract_citations` 映射出的 `citations` 才会在正文中渲染为可点击角标。
 - **错误恢复**：流式中模型报错但已输出部分正文时，后端落库 `status='failed'` 并附已收思考；前端同步持久化消息后展示该部分正文、来源和“回答未完成”标记，并在输入框上方横幅提示错误原因，同时把问题放回输入框方便重试（用户主动停止时不回填输入框）。
 - **JWT 偶发 401 顺带修复**：WSL2 NTP 毫秒级时钟回拨会让 PyJWT 的 `iat`（整数秒）比当前时间戳（浮点秒）稍大，触发 `ImmatureSignatureError` 导致偶发“登录已失效”。`security.py` 的 `jwt.decode` 增加 `leeway=2` 秒容差，连续跑多轮全量集成测试不再出现随机 401（回归测试见 `backend/tests/test_security_jwt.py`）。
 
@@ -148,7 +148,7 @@ Agent 改造没有修改 `search_hybrid` 的 BM25/kNN 查询体、`candidate_k`�
   - `backend/tests/test_chat_streaming.py` 启动真实双 uvicorn（假 OpenAI 流式上游 + `create_app()`）与真实 TCP 客户端：覆盖工具调用轮次（前言转入思考面板、SSE `tool(running→done)`/`sources`/`citations` 顺序、`reasoning_chars` 偏移准确且 `done`/落库一致、`tool_trace` 落库、下一轮 prompt 不含上一轮工具轨迹）、真实断连后上游连接被关闭且 `stopped` 部分回答（含已执行 `tool_trace`）落库、记忆提炼计数不变。
   - 单元测试覆盖 `tool_calls` 跨 chunk 拆分拼接、1 字节/3 字节 `<think>` 与 `<tool_call>` 拆包、原生 400 降级文本协议与 JSON 兜底。
 - 迁移：`0008`–`0010` 均在独立临时数据库实测 `up → down → up`（列增删正确、版本 clean），并已应用到开发库（当前 `version: 10 (clean)`）。E2E 与实测用的临时数据库、ES 索引、MinIO bucket 已全部删除。
-- 前端：`node --test tests/*.mjs` → **29 passed**（协议与 `tool` 事件分发、`tool_trace` 映射、`reasoning_chars` 偏移保持、思考-工具交错时间线 `reasoning-timeline`、live store、并发与停止同步、打字机追赶与唤醒、非饥饿限帧、练习防剧透）；`npm run build`（含 `tsc --noEmit`）通过。
+- 前端：`node --test tests/*.mjs` → **33 passed**（协议与 `tool` 事件分发、`tool_trace` 映射、`reasoning_chars` 偏移保持、思考-工具交错时间线 `reasoning-timeline`、引用卡片定位 `citation-placement`、live store、并发与停止同步、打字机追赶与唤醒、非饥饿限帧、练习防剧透）；`npm run build`（含 `tsc --noEmit`）通过。
 - 真实 Chrome（browser-use，隔离环境 + 本地假 OpenAI 流式服务 + 真实上传课件入库）实测通过：
   - `reasoning_content` 实时流入思考面板、首字前收起并显示耗时；`<think>` 标签在 2 字节拆流下仍被正确剥离，思考里的 `[9]` 不出现在引用按钮中，正文 `[1][2]` 可点击展开对应切片。
   - 前台正文长度递增平滑输出，流式中途点击“步骤 2”后后续 token 不再重置选中步骤；刷新并重进会话后 `已思考 Xs` 与思考原文完整保留。

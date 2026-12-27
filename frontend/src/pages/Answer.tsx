@@ -15,8 +15,19 @@ import { useTypewriter } from '../chat/useTypewriter.ts'
  */
 const CitationsContext = createContext<Citation[]>([])
 
+type CitationActions = {
+  activeIndex: number | null
+  onSelect: (index: number, anchor: HTMLButtonElement) => void
+}
+
+const CitationActionsContext = createContext<CitationActions>({
+  activeIndex: null,
+  onSelect: () => undefined,
+})
+
 function ReferenceInline({ children }: { children?: ReactNode }) {
   const citations = useContext(CitationsContext)
+  const { activeIndex, onSelect } = useContext(CitationActionsContext)
   return Children.map(children, child => {
     if (typeof child !== 'string') return child
     return child.split(/([\[【]\d{1,3}[\]】])/g).map((part, i) => {
@@ -24,16 +35,15 @@ function ReferenceInline({ children }: { children?: ReactNode }) {
       const num = Number(part.slice(1, -1))
       const source = citations.find(c => c.index === num)
       if (!source) return part
-      return <button type="button" className="reference" key={i} title={`${source.document_title} · ${source.locator}`}
-        aria-label={`查看引用 ${source.index}`} onClick={e => {
-          const article = e.currentTarget.closest('article, .answer-wrap')
-          const details = article?.querySelector<HTMLDetailsElement>(
-            `details[data-source="${source.index}"]`)
-          if (details) {
-            details.open = true
-            details.querySelector('summary')?.focus({ preventScroll: true })
-            details.scrollIntoView({ block: 'nearest' })
-          }
+      const active = activeIndex === source.index
+      return <button type="button" className={'reference' + (active ? ' is-active' : '')} key={i}
+        data-cite={source.index}
+        title={`${source.document_title} · ${source.locator}`}
+        aria-label={`查看引用 ${source.index}`}
+        aria-expanded={active}
+        onClick={e => {
+          e.stopPropagation()
+          onSelect(source.index, e.currentTarget)
         }}>{source.index}</button>
     })
   })
@@ -69,16 +79,42 @@ const MD_COMPONENTS: Components = {
   li: ({ children }) => <li><ReferenceInline>{children}</ReferenceInline></li>,
   td: ({ children }) => <td><ReferenceInline>{children}</ReferenceInline></td>,
   th: ({ children }) => <th><ReferenceInline>{children}</ReferenceInline></th>,
+  strong: ({ children }) => <strong><ReferenceInline>{children}</ReferenceInline></strong>,
+  em: ({ children }) => <em><ReferenceInline>{children}</ReferenceInline></em>,
+  del: ({ children }) => <del><ReferenceInline>{children}</ReferenceInline></del>,
+  h1: ({ children }) => <h1><ReferenceInline>{children}</ReferenceInline></h1>,
+  h2: ({ children }) => <h2><ReferenceInline>{children}</ReferenceInline></h2>,
+  h3: ({ children }) => <h3><ReferenceInline>{children}</ReferenceInline></h3>,
+  h4: ({ children }) => <h4><ReferenceInline>{children}</ReferenceInline></h4>,
+  blockquote: ({ children }) => <blockquote><ReferenceInline>{children}</ReferenceInline></blockquote>,
   ol: Steps,
   table: Comparison,
   img: () => null,
   a: ({ children }) => <>{children}</>,
 }
 
-export function MarkdownBody({ content, citations }: { content: string; citations: Citation[] }) {
+const REMARK_PLUGINS = [remarkGfm]
+
+const MemoizedMarkdown = memo(function MemoizedMarkdown({ content, citations }: { content: string; citations: Citation[] }) {
   return <CitationsContext.Provider value={citations}>
-    <Markdown skipHtml remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>{content}</Markdown>
+    <Markdown skipHtml remarkPlugins={REMARK_PLUGINS} components={MD_COMPONENTS}>{content}</Markdown>
   </CitationsContext.Provider>
+})
+
+export function MarkdownBody({ content, citations, activeCitation = null, onSelectCitation }: {
+  content: string
+  citations: Citation[]
+  activeCitation?: number | null
+  onSelectCitation?: (index: number, anchor: HTMLButtonElement) => void
+}) {
+  const actions = useMemo(
+    () => ({ activeIndex: activeCitation, onSelect: onSelectCitation ?? (() => undefined) }),
+    [activeCitation, onSelectCitation],
+  )
+  // MemoizedMarkdown skips AST re-parsing; CitationActionsContext still updates buttons.
+  return <CitationActionsContext.Provider value={actions}>
+    <MemoizedMarkdown content={content} citations={citations} />
+  </CitationActionsContext.Provider>
 }
 
 /**
@@ -86,7 +122,13 @@ export function MarkdownBody({ content, citations }: { content: string; citation
  * bounded (~18 parses/sec) while typewriter runs at 60fps; full text renders once
  * `active` turns false. Timers are cancelled only on unmount, never per tick.
  */
-function StreamingMarkdown({ content, citations, active }: { content: string; citations: Citation[]; active: boolean }) {
+function StreamingMarkdown({ content, citations, active, activeCitation, onSelectCitation }: {
+  content: string
+  citations: Citation[]
+  active: boolean
+  activeCitation?: number | null
+  onSelectCitation?: (index: number, anchor: HTMLButtonElement) => void
+}) {
   const [value, setValue] = useState(content)
   const [throttle] = useState(() => createTextThrottle(55, {}, (v) => setValue(v)))
 
@@ -98,7 +140,7 @@ function StreamingMarkdown({ content, citations, active }: { content: string; ci
   useEffect(() => () => throttle.cancel(), [throttle])
 
   return <div className={active ? 'answer streaming-body' : 'answer'}>
-    <MarkdownBody content={active ? value : content} citations={citations} />
+    <MarkdownBody content={active ? value : content} citations={citations} activeCitation={activeCitation} onSelectCitation={onSelectCitation} />
     {active && <span className="stream-caret" aria-hidden="true" />}
   </div>
 }
@@ -108,6 +150,8 @@ export type AnswerProps = {
   citations: Citation[]
   streaming?: boolean
   mode?: Mode
+  activeCitation?: number | null
+  onSelectCitation?: (index: number, anchor: HTMLButtonElement) => void
 }
 
 /**
@@ -115,12 +159,16 @@ export type AnswerProps = {
  * ONLY this memo component, never the surrounding transcript or history bubbles.
  * Loaded lazily by CoursePage so react-markdown stays out of the page chunk.
  */
-export default memo(function Answer({ content, citations, streaming = false, mode = 'auto' }: AnswerProps) {
+export default memo(function Answer({
+  content, citations, streaming = false, mode = 'auto', activeCitation = null, onSelectCitation,
+}: AnswerProps) {
   const shown = useTypewriter(content, streaming)
   const preview = useMemo(() => studyPreview(shown, mode), [shown, mode])
 
   if (!streaming) {
-    return <div className="answer"><MarkdownBody content={content} citations={citations} /></div>
+    return <div className="answer">
+      <MarkdownBody content={content} citations={citations} activeCitation={activeCitation} onSelectCitation={onSelectCitation} />
+    </div>
   }
 
   const previewRequested = mode === 'cards' || mode === 'quiz'
@@ -136,5 +184,5 @@ export default memo(function Answer({ content, citations, streaming = false, mod
   // Before the first body token arrives, progress is already shown by ReasoningPanel.
   if (!shown.trim()) return null
 
-  return <StreamingMarkdown content={shown} citations={citations} active={streaming} />
+  return <StreamingMarkdown content={shown} citations={citations} active={streaming} activeCitation={activeCitation} onSelectCitation={onSelectCitation} />
 })

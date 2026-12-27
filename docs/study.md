@@ -19,7 +19,7 @@ flowchart LR
 
 ## 前端与流式输出
 
-参考 [OpenAI 的智能界面设计](https://openai.com/zh-Hans-CN/index/how-we-built-intelligent-ui/)，保留课程领域的固定交互。react-markdown 与 remark-gfm 处理表格和列表，禁用 HTML、外部图片和模型链接，Lucide 提供图标。表格点击聚焦列，有序列表可切换步骤。只有后端映射过的编号可以展开引用，新消息记录版本号及完整命中切片。
+参考 [OpenAI 的智能界面设计](https://openai.com/zh-Hans-CN/index/how-we-built-intelligent-ui/)，保留课程领域的固定交互。react-markdown 与 remark-gfm 处理表格和列表，禁用 HTML、外部图片和模型链接，Lucide 提供图标。表格点击聚焦列，有序列表可切换步骤。只有后端映射过的编号会渲染成可点击的引用角标 `[n]`，点击后弹出浮层引用卡片展示来源与切片原文（默认不展示底部引用列表），新消息记录版本号及完整命中切片。
 
 SSE 客户端按 UTF-8 解码并支持 CRLF，兼容跨块拆分的事件与多行 `data:`，收到 `done` 即结束读取。思考过程（`reasoning`）在独立面板流式展示并在完成后收起，不进入正文与引用；正文经打字机平滑与 Markdown 55ms 限帧渲染，组件映射为模块常量，保证流式中点击步骤/表格不丢状态。上滑时停止跟随并显示“回到底部”按钮。
 

@@ -176,7 +176,7 @@ ALTER TABLE messages
 
 `GET /api/v1/conversations/{id}` 的消息视图新增 `tool_trace`（历史消息默认 `[]`）。
 
-### 前端展示：思考-工具交错时间线
+### 前端展示：思考-工具时间线与点击角标引用卡
 
 - `frontend/src/api.ts`：`StreamHandlers` 增加 `onTool` 并解析 `event: tool`；`DonePayload` 带可选 `tool_trace`；`getConversation` 将 `tool_trace` 映射为 camelCase `toolTrace`（与 `reasoning_ms → reasoningMs` 同一边界转换）。
 - `frontend/src/chat/turn.ts`：`LiveTurn.toolTrace` 按 `call_id` 原地更新（`running → done` 不新增行、保留首次 `reasoning_chars`）；`done.tool_trace` 存在时作为权威快照覆盖（不存在时保留流式累积值）；`liveTurnToMessage` 透传。`run-stream.ts` 接 `onTool` 分发。流式状态仍按 `conversationId` 隔离在 `live.ts`，切会话不中断。
@@ -184,6 +184,14 @@ ALTER TABLE messages
   - 纯函数 `buildReasoningTimeline(reasoning, toolTrace)` 按 `reasoning_chars` 偏移把 `reasoning` 切成若干文本段，在对应位置插入工具簇（同一偏移的并行工具归入同一簇；老消息没有 `reasoning_chars` 时排在末尾）。因此流式过程与刷新后读取历史还原出的顺序完全一致。
   - UI 用左侧竖向导轨串联：文本段前是 muted 圆点，工具簇前是工具图标圆节点；工具步骤卡片显示 Lucide 图标、中文 `label`、`detail`、转圈/`duration_ms`/异常/跳过状态；偏移小于当前游标时不会切出空段。思考/工具阶段默认展开并显示实时计时，作答开始或完成后默认收起；手动展开/收起 override 不被覆盖。
   - 摘要显示“已思考 Xs · 已查阅 N 次”（无思考耗时但有工具记录时显示“已查阅 N 次资料”），`styles.css` 复用 `--line`/`--muted`/`--accent` 等变量适配深浅主题，`.reasoning-body` 最大高度 300px 内部滚动。
+- **引用详情浮层卡片（默认不展示底部引用列表）**：
+  - 底部 `.source-list` 已移除（避免几十条引用把对话拉长）；`Source` 组件仅保留给复习/小测卡片解析来源使用。
+  - `Answer.tsx` 的 `ReferenceInline` 点击 `[n]` 通过模块级 `CitationActionsContext` 回调上报 `(index, anchorButton)`，选中编号同样经 Context 下发；`MD_COMPONENTS` 与 `remarkPlugins` 都是模块常量，且 `MemoizedMarkdown` 用 `memo` 隔离 AST 解析——点击角标只重渲染 `ReferenceInline` 按钮，不重新解析 Markdown、不重建正文 DOM。
+  - `CoursePage.tsx` 在 `Workspace` 层统一维护 `citationPopover`（`messageKey + citations + index + anchor`），全局同时最多一张卡片、切换会话/面板自动关闭，只有命中该 `messageKey` 的气泡才接收 `activeCitationIndex`（其余 `memo` 气泡不 re-render）。
+  - `frontend/src/pages/CitationCard.tsx` 用 `createPortal` 挂到 `document.body`（`position: fixed`），以被点击的那个具体角标按钮为锚点定位，不受滚动容器 `overflow` 裁剪：顶部展示 `[n]` 编号胶囊、文档名、关闭按钮；下方是版本与定位（页码/幻灯片/章节）标签、左竖线引文样式的完整切片原文 `snippet`（内部滚动，上限 `min(36vh,260px)`）、字数与 `上一处/下一处` 切换。上下空间不足自动翻到角标上方，左右不超出视口，并监听 `ResizeObserver`（正文流式增长）/`scroll`/`resize` 跟随；支持点击外部、`Esc` 关闭，焦点在卡片内时左右方向键切换引用；尊重 `prefers-reduced-motion`。
+  - 卡片内联 `style` 直接带 `position: fixed; z-index: 120` 兜底（即使外部样式未及时生效也不会掉到文档底部）；定位计算抽成纯函数 `src/chat/citation-placement.ts`（`computeCitationPlacement`），始终相对点击时的那个具体角标锚点定位，并监听最近的 `.scroll` 容器：当角标随滚动移出容器可视范围（或元素卸载）时自动关闭浮层，不会悬浮在错误位置。
+  - 角标替换覆盖 `p / li / td / th / strong / em / del / h1–h4 / blockquote`（均为模块常量包装，保持原标签语义），因此模型把引用写在加粗 `**…[1]**`、标题或引用块里同样可点击。
+
 ## 检索评测影响说明
 
 本次**没有修改**切分逻辑、Embedding 模型与维度、Elasticsearch 索引 mapping/IK 分词器，也没有修改 `search.search_hybrid` 的 BM25/kNN 查询体与 RRF 排序逻辑（Agent 只是把单次固定调用变成模型可按需发起的 `search_hybrid` 工具调用，并允许模型传精炼后的 `query` 与 `top_k`）。
@@ -202,7 +210,7 @@ ALTER TABLE messages
   - `test_llm_config.py`：`tools` 请求体与 `tool_calls` SSE/JSON 解析、`ChatProviderError.status_code/detail`。
   - `test_chat_streaming.py`（真实双 uvicorn + TCP 断连）：多轮工具前言进思考不进正文、SSE `tool(running→done)`/`sources`/`citations` 顺序、`tool_trace` 落库与读取、`reasoning_chars` 偏移准确性（并行工具共享同一偏移、`running → done` 不变、落库一致）、下一轮 prompt 不含上一轮工具轨迹、作答阶段断连立即关闭上游 HTTP 并落库 `stopped`（含已执行 `tool_trace`）且不触发记忆提炼。
 - 迁移 `0010`：在隔离临时数据库实测 `up → down → up`（列增删与默认值正确、`dirty=false`），临时库已删除；开发库已迁移至 `version: 10 (clean)`。
-- 前端：`npm run build`（含 `tsc --noEmit`）通过；`node --test tests/*.mjs` → **29 passed**（含 `tool` SSE 分发、`tool_trace` → `toolTrace` 映射、按 `call_id` 原地更新并保留 `reasoning_chars`、`done.tool_trace` 覆盖，以及 `reasoning-timeline` 交错切片、并行成簇、无偏移兜底、越界裁剪、`running→done` 位置锚定）。
+- 前端：`npm run build`（含 `tsc --noEmit`）通过；`node --test tests/*.mjs` → **33 passed**（含 `tool` SSE 分发、`tool_trace` → `toolTrace` 映射、按 `call_id` 原地更新并保留 `reasoning_chars`、`done.tool_trace` 覆盖，`reasoning-timeline` 交错切片/并行成簇/无偏移兜底/越界裁剪/`running→done` 位置锚定，以及 `citation-placement` 上下翻转、窄屏不溢出与滚出边界返回 null）。
 
 ### 真实课件 + 真实平台 Embedding 隔离实测
 
