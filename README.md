@@ -2,7 +2,7 @@
 
 以课程资料为事实边界的课程问答助手，实训/演示项目。
 
-> **当前状态（2026-12-27）：已支持对话流式思考与停止恢复、课程智能界面、练习、文档版本管理、长期记忆与检索评测（v1/v2）。** 已打通注册登录、课程、文档上传到 MinIO、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PostgreSQL 切片事实与 Elasticsearch 混合检索（`msearch` 单次往返 BM25+向量+RRF）、每课程多会话、BYOK 对话模型（被动解析思考过程并流式展示、停止立即断开上游并保存部分回答）、后端引用映射、跨会话长期记忆和 React 前端；并基于全部 9 份授权课件建立了 v1 40 题基线，扩充到 v2 120 题（含不可回答题）的 RAG 检索黄金集与可复现评测脚本。
+> **当前状态（2026-12-27）：已支持多工具课程对话 Agent、对话流式思考与停止恢复、课程智能界面、练习、文档版本管理、长期记忆与检索评测（v1/v2）。** 已打通注册登录、课程、文档上传到 MinIO、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PostgreSQL 切片事实与 Elasticsearch 混合检索（`msearch` 单次往返 BM25+向量+RRF）、每课程多会话、`CourseAgent` 多轮工具循环（资料列表 / 大纲浏览 / 连续阅读 / 混合检索 / 精确关键词查找，原生 `tools` 优先并在明确 400 不支持时降级 `<tool_call>` 文本协议）、BYOK 对话模型（被动解析思考过程并流式展示、停止立即断开上游并保存部分回答）、后端全局引用映射、跨会话长期记忆和 React 前端；并基于全部 9 份授权课件建立了 v1 40 题基线，扩充到 v2 120 题（含不可回答题）的 RAG 检索黄金集与可复现评测脚本。
 >
 > 暂不包含：OCR、持久化后台任务。
 
@@ -14,8 +14,8 @@
 - **[资料版本](docs/document-versions.md)**：展开资料后上传新版、切回旧版或删除全部版本。新版就绪后才会切换。删除会清除关联练习，历史回答和引用快照保留。
 - **[学习界面](docs/study.md)**：输入学习主题，选择自动、对比、步骤、复习卡或小测。点击正文引用可展开对应版本的切片。复习页按课程汇总当前版本的练习，支持翻卡、单选判分和再练。需要模型遵循表格格式，无法解析时显示原回答。
 - **解析格式**：PDF（文本型，不含 OCR）、Markdown、PPTX、DOCX；失败文档可重试。
-- **问答**：每个课程可有多个会话；每次提问按课程做 BM25 + 向量混合召回（RRF 融合），由用户自己配置的 OpenAI 兼容对话模型生成回答。
-- **引用与流式输出**：SSE 流式返回思考增量（`reasoning`）与正文增量（`token`）以及阶段状态与心跳；思考面板流式展开、完成后收起并显示思考耗时；正文平滑打字机 + Markdown 限帧渲染，引用角标可点击展开对应切片；点击停止立即关闭上游模型连接，已输出的部分回答持久化保存（`status='stopped'`，刷新后仍在，不生成练习、不参与记忆提炼）；切换会话/切面板不中断流式生成，多个会话可并行生成。详见 [docs/chat-streaming.md](docs/chat-streaming.md)。
+- **问答（CourseAgent 多工具循环）**：每个课程可有多个会话；`CourseAgent` 装配 5 个课程工具（`list_documents`、`get_document_outline`、`read_document`、`search_hybrid`、`search_keyword`），对话时由模型按需多轮调用工具并决定何时作答：具体问题用混合检索或精确关键词查找，宽泛复习（如“帮助我复习软件测试”）浏览资料列表/大纲并按 `seq` 连续阅读原文，而不是只靠一次混合检索 top-8。默认预算 12 轮工具决策 / 40 次工具调用，支持同参数缓存、超预算上下文折叠与全局引用编号池。详见 [docs/chat-agent.md](docs/chat-agent.md)。
+- **引用与流式输出**：SSE 流式返回思考增量（`reasoning`）、正文增量（`token`）、工具轨迹事件（`tool`）以及阶段状态与心跳；工具轮“我先查一下”等前言转入思考面板而不混入正文；思考面板展示工具查阅步骤并在完成后收起显示耗时与查阅次数；正文平滑打字机 + Markdown 限帧渲染，引用角标只映射到本轮工具真实取回并登记的切片；点击停止立即关闭上游模型连接，已输出的部分回答与工具轨迹持久化保存（`status='stopped'`，刷新后仍在，不生成练习、不参与记忆提炼）；切换会话/切面板不中断流式生成，多个会话可并行生成。详见 [docs/chat-streaming.md](docs/chat-streaming.md) 与 [docs/chat-agent.md](docs/chat-agent.md)。
 - **BYOK 对话模型**：用户在“模型设置”中填写 OpenAI Chat Completions 兼容接口、模型和 API Key；Key 使用 Fernet 加密保存在服务端，接口不回显。
 - **长期记忆**：每轮回答完成后，后台从已完成的用户发言中提炼跨会话记忆（个人画像、偏好、习惯、目标、项目/课程事实、协作规则）；支持 `auto / suggest / off` 三种模式、候选确认、版本与来源证据、手工新增/编辑/归档。后续对话会自动注入稳定画像和相关记忆；记忆只用于个性化，不是课程事实，也不进入课程引用映射。“记忆”页可查看画像、全部记忆和历史版本、待确认候选。
 - **[前端界面](docs/frontend.md)**：深浅主题、课程画廊与列表、侧栏导航（含后台生成会话指示圆点）、移动端适配、按需分包（Markdown 与练习组件不进入课程页首屏包）、回到底部按钮、GSAP 动效与系统减少动态效果支持。
@@ -30,7 +30,7 @@
 | 课程检索 | Elasticsearch 8.15 + 官方 IK 中文分词（BM25 + dense vector + RRF） |
 | 记忆检索 | PostgreSQL 关键词 + pgvector（RRF）；记忆状态与向量同库，不写 Elasticsearch |
 | Embedding | 平台内置 SiliconFlow `BAAI/bge-m3`，1024 维 |
-| 对话模型 | 用户 BYOK，OpenAI Chat Completions 协议 |
+| 对话模型 | 用户 BYOK，OpenAI Chat Completions 协议（`stream=true`；原生 `tools` 优先，明确 400 不支持工具时自动降级 `<tool_call>` 文本协议） |
 | 长期记忆提炼 | 后台使用用户 BYOK 对话模型；平台 Embedding 生成记忆向量 |
 | 文档解析 | `pypdf`、`python-pptx`、`python-docx`；Markdown 按 UTF-8 读取 |
 | 前端 | React 19 + TypeScript + Vite 8，GSAP，Lucide 图标，react-markdown + remark-gfm |
@@ -52,13 +52,17 @@ flowchart LR
         D --> E[平台内置 Embedding<br/>bge-m3]
         E --> ESG[(Elasticsearch<br/>IK BM25 + 向量)]
     end
-    subgraph qa[课程问答]
-        Q[提问] --> R[混合召回<br/>BM25 ∥ 向量 → RRF]
-        ESG -->|按课程过滤| R
-        R --> CTX[证据与引用映射]
-        CTX --> LLM[用户 BYOK<br/>OpenAI 兼容模型]
-        LLM --> S["SSE 流式：思考 reasoning + 正文 token<br/>+ 引用 citations + 完成 done"]
-        S -->|停止/断连：部分正文落库| PGF
+    subgraph qa[课程问答 CourseAgent]
+        Q[提问] --> AG[CourseAgent 循环<br/>原生 tools 优先 / 文本协议降级]
+        AG <-->|多轮工具调用| TB[5 个课程工具<br/>列表/大纲/连续阅读/混合检索/关键词]
+        ESG -->|按课程与当前版本过滤| TB
+        PGF --> TB
+        TB --> REG[EvidenceRegistry<br/>全局引用编号池]
+        AG --> LLM[用户 BYOK<br/>OpenAI 兼容模型]
+        REG --> CTX[后端引用映射]
+        CTX --> S["SSE 流式：reasoning + token + tool<br/>+ citations + done（含 tool_trace）"]
+        LLM --> S
+        S -->|停止/断连：部分正文与轨迹落库| PGF
     end
     subgraph memory[长期记忆]
         M[(PostgreSQL<br/>记忆/版本/证据/候选 + pgvector)]
@@ -75,6 +79,7 @@ flowchart LR
 ├── backend/
 │   ├── app/
 │   │   ├── api/        # HTTP 路由（auth/courses/documents/model-settings/chat/memory）
+│   │   ├── agent/      # CourseAgent 工具循环、工具箱（5 个课程工具）、流式 tool_calls/标签解析
 │   │   ├── clients/    # Embedding、对话模型、Elasticsearch、MinIO 客户端
 │   │   ├── core/       # 配置、JWT/密钥、权限与归属校验
 │   │   ├── db/         # PostgreSQL 连接与原生 SQL 迁移执行器
@@ -92,7 +97,7 @@ flowchart LR
 │   ├── compose.infra.yml
 │   └── elasticsearch/  # Elasticsearch + IK Dockerfile
 ├── courseware/         # 经授权的课件样例
-├── docs/               # 技术方案与评测报告（chat-streaming.md、mvp.md、memory.md、retrieval-eval.md、retrieval-eval-v2.md）
+├── docs/               # 技术方案与评测报告（chat-agent.md、chat-streaming.md、mvp.md、memory.md、retrieval-eval.md、retrieval-eval-v2.md）
 ├── AGENTS.md
 └── requirements.txt
 ```
@@ -117,7 +122,7 @@ docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env up -d
 # 4. 执行数据库迁移（服务启动时不会自动迁移）
 PYTHONPATH=backend .venv/bin/python -m app.db.migrate up
 # 迁移 0005 会启用 PostgreSQL vector 扩展（compose 已使用 pgvector/pgvector:pg16 镜像）；
-# 0008/0009 为 messages 增加 reasoning、reasoning_ms 与 status 列
+# 0008/0009 为 messages 增加 reasoning、reasoning_ms 与 status 列；0010 增加 tool_trace 列
 
 # 5. 启动 API
 .venv/bin/python -m uvicorn app.main:app --app-dir backend --reload
@@ -137,6 +142,7 @@ cd frontend && npm install && npm run dev
 - MVP 不接受 `/responses` 地址；`/v1/responses` 这类地址会在保存或发送时被拒绝并给出提示。
 - API Key 以 Fernet 密文保存在 PostgreSQL，响应、日志和前端页面都不回显。
 - 每个用户保留一份当前配置；修改模型/地址时可留空 API Key 以沿用旧 Key。
+- 课程对话优先使用原生 `tools` 参数；若上游首次请求返回明确拒绝 `tools`/`function` 的 HTTP 400，会自动降级为 `<tool_call>` 文本协议。工具循环预算可通过环境变量调整：`AGENT_NATIVE_TOOLS`（默认 `true`）、`AGENT_MAX_TOOL_ROUNDS`（默认 `12`）、`AGENT_MAX_TOOL_CALLS`（默认 `40`）、`AGENT_TOOL_CONTEXT_CHARS`（默认 `90000`）、`AGENT_MAX_REGISTRY_SIZE`（默认 `200`）。
 - 长期记忆提炼也使用当前配置的对话模型：每轮回答完成后会在后台额外调用一次进行非流式提炼（模式为 `off` 时除外）。不想额外消耗模型额度时，可在“记忆”页切到 `off`。
 
 ## 长期记忆
@@ -151,7 +157,7 @@ cd frontend && npm install && npm run dev
 
 ## 数据库迁移
 
-0006 引入文档版本，0007 引入练习，0008/0009 引入消息思考内容、思考耗时与完成状态。已有原生迁移的环境执行 `up` 至 9。重构前的 Alembic 表与当前迁移不兼容，请使用独立数据库、ES 索引前缀和 MinIO 桶，保留旧数据。
+0006 引入文档版本，0007 引入练习，0008/0009 引入消息思考内容、思考耗时与完成状态，0010 引入仅展示用的工具调用轨迹 `tool_trace`。已有原生迁移的环境执行 `up` 至 10。重构前的 Alembic 表与当前迁移不兼容，请使用独立数据库、ES 索引前缀和 MinIO 桶，保留旧数据。
 
 迁移文件在 `backend/migrations/`，命名与 GoForge 一致：`0001_name.up.sql` / `0001_name.down.sql`。执行器以 `schema_migrations` 记录版本和 dirty 状态，先标记 dirty，再在事务中执行 SQL，成功后清除 dirty；中途失败保留 dirty 以便人工恢复。
 
@@ -175,9 +181,9 @@ ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q
 cd frontend && npm run build && node --test tests/*.mjs
 ```
 
-集成测试用假的 Embedding 和 LLM 替身（包括记忆提炼的非流式模型响应与本地假 OpenAI 流式 uvicorn 服务），不会调用真实模型额度。当前全量测试为 **63 passed**（仅单元测试为 **43 passed, 20 skipped**），前端 Node 测试 **21 passed**。检索评测的版本索引、命令与结果见 [eval/README.md](eval/README.md)；v2 方法与完整分析见 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)。
+集成测试用假的 Embedding 和 LLM 替身（包括记忆提炼的非流式模型响应与本地假 OpenAI 流式 uvicorn 服务），不会调用真实模型额度。当前全量测试为 **93 passed**（仅单元测试为 **64 passed, 29 skipped**），前端 Node 测试 **24 passed**。检索评测的版本索引、命令与结果见 [eval/README.md](eval/README.md)；v2 方法与完整分析见 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)。
 
-本次将 ES 两次串行 `search` 合并为单次 `msearch`（BM25/kNN 查询体与 RRF 排序逻辑未变），未重跑检索黄金集，v1/v2 评测文件保持原样。
+课程 Agent 改造未修改 `search_hybrid` 的 BM25/kNN 查询体与 RRF 排序逻辑、切分、Embedding 或索引 mapping，未重跑检索黄金集，v1/v2 评测文件保持原样。
 
 ### Elasticsearch 中文分词
 
@@ -227,12 +233,13 @@ PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval.py --run --output ev
 - 每个用户只保存一份对话模型配置，没有多模型 Profile。
 - 尚未实现课程删除、会话删除和单独删除某一资料版本。
 - 记忆提炼尚未用真实第三方对话模型做端到端手测；自动化测试用假响应覆盖协议调用与解析/校验链路，真实模型对 JSON 格式和证据原句的遵循度需用实际 provider 观察。
+- `CourseAgent` 多轮工具决策依赖所选 BYOK 模型对工具说明的遵循度；不支持原生 `tools` 且返回非明确 400 的网关不会自动降级（可设 `AGENT_NATIVE_TOOLS=false`）。同一轮多个工具调用在线程池中顺序执行，不做并行 SQL/HTTP。
 - 检索评测 v2 为 120 题（100 可回答 / 20 不可回答）、253 条 gold 证据的章节级召回集；不可回答题偏跨数据集/课外远负例，top1 余弦阈值分析是同集探索性结果，答案正确性、引用忠实度、拒答质量和多轮查询仍未评测，结论不宜外推到更大语料。见 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)。
 - 前端目前通过 Vite 开发代理访问 API；生产部署所需的静态文件服务/反向代理尚未配置。
 
 ## 开发规范
 
-开发规范、提交要求和技术方案文档规则见 [AGENTS.md](AGENTS.md)；对话流式与性能方案见 [docs/chat-streaming.md](docs/chat-streaming.md)，基础 MVP 技术方案见 [docs/mvp.md](docs/mvp.md)，长期记忆技术方案见 [docs/memory.md](docs/memory.md)，检索评测报告见 [docs/retrieval-eval.md](docs/retrieval-eval.md)（v1 基线）和 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)（v2 当前）。
+开发规范、提交要求和技术方案文档规则见 [AGENTS.md](AGENTS.md)；多工具对话 Agent 方案见 [docs/chat-agent.md](docs/chat-agent.md)，对话流式与性能方案见 [docs/chat-streaming.md](docs/chat-streaming.md)，基础 MVP 技术方案见 [docs/mvp.md](docs/mvp.md)，长期记忆技术方案见 [docs/memory.md](docs/memory.md)，检索评测报告见 [docs/retrieval-eval.md](docs/retrieval-eval.md)（v1 基线）和 [docs/retrieval-eval-v2.md](docs/retrieval-eval-v2.md)（v2 当前）。
 
 ## 课件资料
 

@@ -92,6 +92,7 @@ export async function runCourseTurn(input: RunStreamInput, overrides: Partial<Ru
         if (messageId) refreshConversations()
       },
       onSources: citations => dispatch({ type: 'sources', citations }),
+      onTool: item => dispatch({ type: 'tool', item }),
       onReasoning: delta => dispatch({ type: 'reasoning', delta }),
       onToken: delta => dispatch({ type: 'token', delta }),
       onCitations: citations => dispatch({ type: 'citations', citations }),

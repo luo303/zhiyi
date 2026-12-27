@@ -122,23 +122,27 @@ def test_mvp_flow_with_hybrid_chat_and_citations(client, fake_models) -> None:
     assert citations[0]["chunk_id"] > 0
     assert any(event == "done" for event, _ in events)
 
-    assert len(fake_models.chat_calls) == 1
-    call = fake_models.chat_calls[0]
+    assert len(fake_models.chat_calls) == 2  # round 1: tool call, round 2: grounded answer
+    call = fake_models.chat_calls[-1]
     assert call["api_key"] == SECRET_KEY
     assert call["base_url"] == "https://example.com/v1"
     assert call["model"] == "fake-chat"
     assert call["max_tokens"] > 0
     assert call["messages"][0]["role"] == "system"
-    assert "等价类划分" in call["messages"][0]["content"]
-    assert call["messages"][-1] == {"role": "user", "content": QUESTION}
+    assert "课程工具" in call["messages"][0]["content"]
+    assert "软件测试.md" in call["messages"][0]["content"]
+    assert call["messages"][-1]["role"] == "tool"  # tool results feed the next round
+    assert "等价类划分" in call["messages"][-1]["content"]
 
     detail = client.get(
         f"/api/v1/conversations/{conversation['id']}", headers=headers
     ).json()
     assert [message["role"] for message in detail["messages"]] == ["user", "assistant"]
     assert detail["messages"][1]["citations"] == citations
+    assert detail["messages"][1]["tool_trace"][0]["name"] == "search_hybrid"
     assert detail["title"] == QUESTION
 
+    fake_models.chat_calls.clear()
     second_question = "边界值测试关注什么？"
     second = client.post(
         f"/api/v1/conversations/{conversation['id']}/messages",
@@ -149,15 +153,17 @@ def test_mvp_flow_with_hybrid_chat_and_citations(client, fake_models) -> None:
     second_events = _sse_events(second.text)
     assert any(event == "done" for event, _ in second_events)
     assert len(fake_models.chat_calls) == 2
-    history = fake_models.chat_calls[1]["messages"]
+    history = [
+        m for m in fake_models.chat_calls[0]["messages"]
+        if m["role"] in ("user", "assistant") and not m.get("tool_calls")
+    ]
     assert [message["role"] for message in history] == [
-        "system",
         "user",
         "assistant",
         "user",
     ]
-    assert history[1]["content"] == QUESTION
-    assert history[3]["content"] == second_question
+    assert history[0]["content"] == QUESTION
+    assert history[2]["content"] == second_question
 
     conversation_list = client.get(
         f"/api/v1/courses/{course['id']}/conversations", headers=headers
@@ -423,6 +429,11 @@ def test_study_flow(client, fake_models, monkeypatch):
 
     async def stream(**kwargs):
         assert "用户本轮指定格式：小测" in kwargs["messages"][0]["content"]
+        if not any(m.get("role") == "tool" for m in kwargs["messages"]):
+            from app.clients.llm import ToolCallPart
+
+            yield ChatDelta(tool_calls=(ToolCallPart(index=0, id="t1", name="read_document", arguments='{"document_id": %d}' % doc["id"]),))
+            return
         yield ChatDelta(content="|题目|A|B|C|正解|解析|来源|\n|---|---|---|---|---|---|---|\n")
         yield ChatDelta(content="|等价类划分属于？|黑盒|白盒|灰盒|A|黑盒测试方法|[1]|")
 
@@ -468,6 +479,11 @@ def test_card_scope_follows_current_version(client, fake_models, monkeypatch):
     from app.clients.llm import ChatDelta
 
     async def stream(**kwargs):
+        from app.clients.llm import ToolCallPart
+
+        if not any(m.get("role") == "tool" for m in kwargs["messages"]):
+            yield ChatDelta(tool_calls=(ToolCallPart(index=0, id="t1", name="search_hybrid", arguments='{"query": "Current"}'),))
+            return
         yield ChatDelta(content="|问题|答案|来源|\n|---|---|---|\n|提问|回答|[1]|")
 
     monkeypatch.setattr(chat, "stream_chat_completion", stream)

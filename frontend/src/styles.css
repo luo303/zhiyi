@@ -206,7 +206,16 @@ dialog[open],.explanation,.memory-create,.history-wrap,.source[open],.revision,.
 .reasoning-chevron.open { rotate:180deg }
 .spin-icon { animation:spin 1.1s linear infinite;color:var(--accent) }
 @keyframes spin { to { transform:rotate(360deg) } }
-.reasoning-body { max-height:210px;overflow:auto;padding:0 14px 12px 36px;color:var(--muted);font-size:13px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere }
+.reasoning-body { max-height:260px;overflow:auto;padding:0 14px 12px 36px;color:var(--muted);font-size:13px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere }
+.tool-trace { list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:4px;white-space:normal }
+.tool-step { display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:8px;background:var(--soft);border:1px solid var(--line);font-size:12px;line-height:1.5 }
+.tool-step>svg:first-child { flex-shrink:0;color:var(--accent) }
+.tool-step.is-error>svg:first-child { color:var(--danger) }
+.tool-step-text { display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0;flex:1 }
+.tool-step-label { color:var(--text);font-weight:500 }
+.tool-step-detail { color:var(--muted);overflow-wrap:anywhere }
+.tool-step-ms,.tool-step-flag { flex-shrink:0;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums }
+.reasoning-text { white-space:pre-wrap }
 .plain { white-space:pre-wrap }
 .answer { min-width:0 }
 .answer ul,.answer ol { padding-left:1.4em;margin:.5em 0 }

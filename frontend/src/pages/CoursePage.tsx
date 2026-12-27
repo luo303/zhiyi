@@ -26,16 +26,19 @@ const Bubble = memo(function Bubble({ message, courseId }: { message: Message; c
 
   const streaming = Boolean(message.streaming)
   const reasoning = message.reasoning ?? ''
+  const toolTrace = message.toolTrace ?? []
+  const hasRunningTool = toolTrace.some(item => item.status === 'running')
   const inThinkingStage = streaming && message.phase !== 'writing' && !message.content
-  const showReasoning = reasoning.length > 0 || inThinkingStage
+  const showReasoning = reasoning.length > 0 || inThinkingStage || toolTrace.length > 0
 
   return <article className="answer-wrap">
     {showReasoning ? (
       <ReasoningPanel
         reasoning={reasoning}
-        streaming={streaming && message.phase !== 'writing'}
+        streaming={streaming && (message.phase !== 'writing' || hasRunningTool)}
         reasoningMs={message.reasoningMs ?? 0}
         startedAt={message.reasoningStartedAt}
+        toolTrace={toolTrace}
       />
     ) : null}
 

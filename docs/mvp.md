@@ -2,7 +2,7 @@
 
 日期：2026-12-25
 
-> 说明：本文记录基础 MVP 链路及其当时的验证状态。跨会话长期记忆已在后续迭代加入，见 [memory.md](memory.md)；涉及长期记忆的数据结构、接口和限制以 memory.md 为准。对话流式（思考过程、`status`/`user`/`sources` 事件、停止落库、检索 `msearch` 合并）已升级，最新真实实现以 [chat-streaming.md](chat-streaming.md) 为准。
+> 说明：本文记录基础 MVP 链路及其当时的验证状态。跨会话长期记忆已在后续迭代加入，见 [memory.md](memory.md)；涉及长期记忆的数据结构、接口和限制以 memory.md 为准。对话链路已升级为 `CourseAgent` 多工具循环（按需检索、浏览大纲与连续阅读，工具轨迹 `tool_trace` 落库展示），流式与停止恢复最新实现以 [chat-agent.md](chat-agent.md) 和 [chat-streaming.md](chat-streaming.md) 为准。
 
 ## 目标与范围
 

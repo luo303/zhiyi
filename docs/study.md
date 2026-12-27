@@ -2,10 +2,10 @@
 
 ```mermaid
 flowchart LR
- Q[问题与可选模式] --> R[原混合召回]
- R --> L[一次 BYOK 流式回答]
+ Q[问题与可选模式] --> R[CourseAgent 多工具循环<br/>按需检索/浏览/连续阅读]
+ R --> L[BYOK 流式生成最终回答<br/>工具前言不进正文]
  L --> M[Markdown]
- M --> C[后端映射引用]
+ M --> C[后端映射 EvidenceRegistry 真实切片]
  C --> P{表格结构和来源有效}
  P -->|是| S[同事务存消息与练习]
  P -->|否| T[仅存原回答]

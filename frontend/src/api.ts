@@ -15,6 +15,7 @@ import type {
   MemoryProfile,
   MemorySettings,
   MemoryVersion,
+  ToolTraceItem,
 } from "./types"
 import { resetLiveStore } from "./chat/live.ts"
 
@@ -194,13 +195,17 @@ export function createConversation(courseId: number): Promise<Conversation> {
 }
 
 export async function getConversation(conversationId: number): Promise<ConversationDetail> {
-  type RawMessage = Omit<import('./types').Message, 'reasoningMs'> & { reasoning_ms?: number }
+  type RawMessage = Omit<import('./types').Message, 'reasoningMs' | 'toolTrace'> & {
+    reasoning_ms?: number
+    tool_trace?: ToolTraceItem[]
+  }
   const detail = await apiFetch<Omit<ConversationDetail, 'messages'> & { messages: RawMessage[] }>(`/conversations/${conversationId}`)
   return {
     ...detail,
-    messages: detail.messages.map(({ reasoning_ms, ...rest }) => ({
+    messages: detail.messages.map(({ reasoning_ms, tool_trace, ...rest }) => ({
       ...rest,
       reasoningMs: typeof reasoning_ms === 'number' ? reasoning_ms : 0,
+      toolTrace: Array.isArray(tool_trace) ? tool_trace : [],
     })),
   }
 }
@@ -215,6 +220,7 @@ export type DonePayload = {
   status: 'completed' | 'stopped' | 'failed'
   elapsed_ms: number
   reasoning_ms: number
+  tool_trace?: ToolTraceItem[]
 }
 
 export type StreamHandlers = {
@@ -226,6 +232,7 @@ export type StreamHandlers = {
   onUser?: (messageId: number) => void
   onSources?: (citations: Citation[]) => void
   onReasoning?: (delta: string) => void
+  onTool?: (item: ToolTraceItem) => void
 }
 
 function handleStreamBlock(block: string, handlers: StreamHandlers): boolean {
@@ -251,6 +258,7 @@ function handleStreamBlock(block: string, handlers: StreamHandlers): boolean {
   else if (eventName === 'status') handlers.onStatus?.(String(payload.stage ?? ''))
   else if (eventName === 'user' && typeof payload.message_id === 'number') handlers.onUser?.(payload.message_id)
   else if (eventName === 'sources') handlers.onSources?.((payload.citations as Citation[]) ?? [])
+  else if (eventName === 'tool') handlers.onTool?.(payload as unknown as ToolTraceItem)
   else if (eventName === 'citations') handlers.onCitations((payload.citations as Citation[]) ?? [])
   else if (eventName === 'done') {
     handlers.onDone(payload as unknown as DonePayload)

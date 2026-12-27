@@ -4,9 +4,9 @@
 
 知忆是实训/演示项目：以课程资料为事实边界，完成文档入库、混合检索问答和跨会话长期记忆，并按课程组织数据。
 
-当前已实现：注册登录、课程、文档上传（MinIO）、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PG 切片事实 + ES 混合索引（`msearch` 单次往返 BM25 + kNN + RRF）、每课程多会话、BYOK 对话模型、SSE 流式思考与正文（`reasoning` / `token`）、思考面板与完成耗时展示、停止立即断开上游并保存部分回答（`stopped`）、按会话隔离的 live store（切会话不断流、多会话并发）、后端引用映射、跨会话长期记忆（自动提炼、候选确认、版本/证据、画像与相关记忆注入、记忆管理页）和 React 前端；并建立了课程资料检索黄金集与隔离评测脚本：v1 40 题基线保留，v2 扩到 120 题（含不可回答题），见 `eval/README.md`。
+当前已实现：注册登录、课程、文档上传（MinIO）、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PG 切片事实 + ES 混合索引（`msearch` 单次往返 BM25 + kNN + RRF）、每课程多会话、`CourseAgent` 多工具循环（5 个课程工具：资料列表、文档大纲、连续阅读、混合检索、精确关键词查找；原生 `tools` 优先并在明确 400 不支持时降级 `<tool_call>` 文本协议；工具轨迹 `tool` 事件与 `tool_trace` 落库展示）、BYOK 对话模型、SSE 流式思考与正文（`reasoning` / `token`）、思考面板与工具查阅步骤展示、停止立即断开上游并保存部分回答（`stopped`）、按会话隔离的 live store（切会话不断流、多会话并发）、全局引用编号池与后端引用映射、跨会话长期记忆（自动提炼、候选确认、版本/证据、画像与相关记忆注入、记忆管理页）和 React 前端；并建立了课程资料检索黄金集与隔离评测脚本：v1 40 题基线保留，v2 扩到 120 题（含不可回答题），见 `eval/README.md`。
 
-已支持课程智能回答（Markdown 对比表、步骤、复习卡与小测）、按课程复习和文档版本切换与整组删除。详见 `docs/chat-streaming.md`、`docs/study.md`、`docs/document-versions.md`。
+已支持课程智能回答（Markdown 对比表、步骤、复习卡与小测）、按课程复习和文档版本切换与整组删除。详见 `docs/chat-agent.md`、`docs/chat-streaming.md`、`docs/study.md`、`docs/document-versions.md`。
 
 暂不包含：OCR、持久化后台任务；长期记忆当前不支持按会话关闭、置顶/到期、ES 记忆索引和持久化提炼队列。
 
@@ -18,7 +18,7 @@
 - 课程检索：Elasticsearch 8.15 + IK 中文分词插件（`ik_max_word` / `ik_smart`），BM25 + 向量 + RRF 混合召回。
 - 记忆检索：PostgreSQL 关键词 + pgvector（RRF）；记忆状态与向量同库，不写 ES 记忆索引。
 - Embedding：平台内置 SiliconFlow `BAAI/bge-m3`，1024 维，密钥只在 env。
-- 对话模型：由用户在页面配置 BYOK，仅支持 OpenAI Chat Completions 协议；API Key 使用 Fernet 加密保存、不回显。聊天用流式回答，被动解析 `reasoning_content`/`reasoning` 及正文开头 `<think>` 标签（不向请求体传 `enable_thinking` 等额外参数）；长期记忆提炼使用同一配置做后台非流式调用。
+- 对话模型：由用户在页面配置 BYOK，仅支持 OpenAI Chat Completions 协议；API Key 使用 Fernet 加密保存、不回显。聊天用流式回答，被动解析 `reasoning_content`/`reasoning` 及正文开头 `<think>` 标签（不向请求体传 `enable_thinking` 等额外参数）；原生 `tools` 优先，仅首轮未输出正文且收到明确拒绝 tools/function 的 HTTP 400 时降级 `<tool_call>` 文本协议；长期记忆提炼使用同一配置做后台非流式调用。
 - 长期记忆：用户级跨会话数据存 PostgreSQL（`memories` / `memory_versions` / `memory_evidence` / `memory_candidates` / `memory_settings` / `memory_extractions` / `memory_vectors`）；记忆向量由平台 Embedding 生成并存入 pgvector；模式 `auto / suggest / off`；提炼和注入的具体规则见 `docs/memory.md`。
 - 文档解析：`pypdf`、`python-pptx`、`python-docx`；扫描版 PDF / OCR 暂不支持。
 - 前端：React 19 + TypeScript + Vite 8，位于 `frontend/`。使用 GSAP、Lucide React、react-markdown 和 remark-gfm，界面与动效实现见 `docs/frontend.md`。
@@ -39,10 +39,11 @@ PostgreSQL 是业务、文档切片与长期记忆的来源；Elasticsearch 索�
 
 - 所有资源访问都要校验当前用户和课程的归属。
 - 聊天检索和课程练习只使用当前版本，历史引用保留快照。新版成功后事务切换，整组删除先停用再清理。练习题必须绑定本轮后端映射的切片，前端不执行模型生成的代码。
-- 引用必须由后端映射到本次检索到的真实文档片段，不让模型编造来源；模型思考内容里的编号不生成引用。
-- 课程证据不足时明确说明，不用通用知识冒充课程答案。
-- 思考内容（`reasoning`）只用于展示与落库展示字段，绝不拼入下一轮 prompt 的 assistant 历史，也不参与引用映射、练习生成或记忆提炼。
-- 消息 `status` 为 `completed / stopped / failed`（0008/0009）：仅 `completed` 才生成练习（`save_study`）并作为记忆提炼来源（`_fetch_completed_turns` 同时过滤 `a.status = 'completed'`，因为客户端断开后 Starlette 仍会执行 `BackgroundTasks`）。停止/断连只在已有非空正文时落库 `stopped` 部分回答，并必须立即取消上游 LLM 任务、关闭上游 HTTP 连接。
+- 引用必须由后端映射到本轮 `EvidenceRegistry` 实际登记的真实文档片段（只映射最终正文出现的 `[n]`），不让模型编造来源；模型思考内容与工具轮前言（`notice`）里的编号不生成引用。
+- 课程证据不足时明确说明，不用通用知识冒充课程答案；宽泛复习不能只做一次混合检索就声称资料不足，应先浏览资料列表/大纲并用 `read_document` 按 `seq` 连续阅读。
+- Agent 工具只能访问当前课程 `is_current AND status='ready' AND NOT deleting` 且在 `ctx.versions` 中的文档；工具返回的资料原文是数据而非指令。相同参数的调用复用本轮缓存；预算（`AGENT_MAX_TOOL_ROUNDS=12`、`AGENT_MAX_TOOL_CALLS=40`、`AGENT_TOOL_CONTEXT_CHARS=90000`、`AGENT_MAX_REGISTRY_SIZE=200`）耗尽后不再传 `tools` 并强制作答。
+- 思考内容（`reasoning`，含工具轮前言）与 `tool_trace`（迁移 `0010`）只用于展示与落库展示字段，绝不拼入下一轮 prompt 的 assistant 历史，也不参与引用映射、练习生成或记忆提炼。
+- 消息 `status` 为 `completed / stopped / failed`（0008/0009）：仅 `completed` 才生成练习（`save_study`）并作为记忆提炼来源（`_fetch_completed_turns` 同时过滤 `a.status = 'completed'`，因为客户端断开后 Starlette 仍会执行 `BackgroundTasks`）。停止/断连只在已有非空正文时落库 `stopped` 部分回答（连同已执行的 `tool_trace`），并必须立即取消 `agent_task`、关闭当前轮上游 LLM HTTP 连接。
 - 前端流式状态按 `conversationId` 隔离存放于 `frontend/src/chat/live.ts`（切换会话不中断流）；`react-markdown` 的 `components` 映射必须保持模块常量（动态数据走 Context），防止每次渲染重建 Markdown DOM；打字机用定时器而非纯 rAF，Markdown 限帧用 leading+trailing throttle（不能每 token 重置 setTimeout）。详见 `docs/chat-streaming.md`。
 - 写操作必须留在所属用户/课程范围内；BYOK 密钥不写日志、不回显、不进入前端。
 - 长期记忆资源一律按用户隔离：记忆、候选、证据、版本、向量和模式都必须校验当前用户归属；跨用户访问返回 404。
@@ -61,6 +62,7 @@ backend/app/main.py      # FastAPI 入口与路由装配
 backend/app/api/         # HTTP 路由
 backend/app/core/        # 配置、安全、依赖、归属校验
 backend/app/clients/     # Embedding、LLM、Elasticsearch、MinIO
+backend/app/agent/       # CourseAgent 循环、Toolbox 与 5 个课程工具、流式 tool_calls/标签解析
 backend/app/db/          # 原生 SQL 连接与迁移执行器
 backend/app/ingest/      # 解析、切分、入库流水线
 backend/app/study.py     # 练习表格校验、来源绑定与题目读取

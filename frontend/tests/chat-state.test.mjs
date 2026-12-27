@@ -155,3 +155,49 @@ test('reasoningMs settles on first answer token without waiting for done event',
   turn = applyStreamEvent(turn, { type: 'token', delta: '答' })
   assert.ok(turn.reasoningMs >= 1000, `expected reasoningMs >= 1000, got ${turn.reasoningMs}`)
 })
+
+test('tool trace updates in place by call_id, survives done without tool_trace, and maps to message', () => {
+  let turn = createLiveTurn('t-tool', '帮助我复习软件测试', 'auto')
+  assert.deepEqual(turn.toolTrace, [])
+  turn = applyStreamEvent(turn, {
+    type: 'tool',
+    item: { call_id: 'c1', round: 1, name: 'list_documents', label: '查看资料列表', status: 'running', detail: '', duration_ms: 0 },
+  })
+  turn = applyStreamEvent(turn, {
+    type: 'tool',
+    item: { call_id: 'c2', round: 1, name: 'read_document', label: '阅读文档原文', status: 'running', detail: '文档 3', duration_ms: 0 },
+  })
+  turn = applyStreamEvent(turn, {
+    type: 'tool',
+    item: { call_id: 'c1', round: 1, name: 'list_documents', label: '查看资料列表', status: 'done', detail: '找到 3 份已就绪资料', duration_ms: 12 },
+  })
+  assert.equal(turn.toolTrace.length, 2)
+  assert.deepEqual(turn.toolTrace.map(t => t.status), ['done', 'running'])
+  assert.equal(turn.toolTrace[0].detail, '找到 3 份已就绪资料')
+
+  // done payload without tool_trace (e.g. old server) keeps streamed trace
+  turn = applyStreamEvent(turn, {
+    type: 'done',
+    payload: {
+      message_id: 90, content: '复习提纲', reasoning: '', citations: [], items: [],
+      status: 'completed', elapsed_ms: 500, reasoning_ms: 100,
+    },
+  })
+  assert.equal(turn.toolTrace.length, 2)
+  const msg = liveTurnToMessage(turn)
+  assert.equal(msg.toolTrace.length, 2)
+  assert.equal(msg.toolTrace[1].name, 'read_document')
+
+  // done payload with tool_trace is authoritative (stopped turns may carry partial trace)
+  const finalTrace = [
+    { call_id: 'c1', round: 1, name: 'list_documents', label: '查看资料列表', status: 'done', detail: '找到 3 份已就绪资料', duration_ms: 12 },
+  ]
+  const done2 = applyStreamEvent(turn, {
+    type: 'done',
+    payload: {
+      message_id: 91, content: '复习提纲', reasoning: '', citations: [], items: [],
+      status: 'stopped', elapsed_ms: 500, reasoning_ms: 100, tool_trace: finalTrace,
+    },
+  })
+  assert.deepEqual(done2.toolTrace, finalTrace)
+})

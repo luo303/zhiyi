@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { streamMessage } from '../src/api.ts'
+import { getConversation, streamMessage } from '../src/api.ts'
 
-function receive(t, bytes, keepOpen = false) {
+function receive(t, bytes, keepOpen = false, extra = {}) {
   const events = []
   const body = new ReadableStream({
     start(controller) {
@@ -21,6 +21,7 @@ function receive(t, bytes, keepOpen = false) {
     onCitations: rows => events.push(['citations', rows]),
     onDone: payload => events.push(['done', payload.message_id, payload.status]),
     onError: message => { throw new Error(message) },
+    ...extra,
   }, 'auto', new AbortController().signal).then(() => events)
 }
 
@@ -65,3 +66,40 @@ test('dispatch reasoning, status, user, sources and skip heartbeats and unknown 
     ['done', 42, 'completed'],
   ])
 })
+
+test('dispatch tool events and map persisted tool_trace to camelCase toolTrace', async t => {
+  const data = [
+    'event: tool\ndata: {"call_id":"c1","round":1,"name":"search_hybrid","label":"混合检索","status":"running","detail":"等价类","duration_ms":0}\n\n',
+    'event: tool\ndata: {"call_id":"c1","round":1,"name":"search_hybrid","label":"混合检索","status":"done","detail":"命中 4 段","duration_ms":35}\n\n',
+    'event: done\ndata: {"message_id":43,"status":"completed","tool_trace":[{"call_id":"c1","status":"done"}]}\n\n',
+  ].join('')
+  const seen = []
+  const events = await receive(t, Buffer.from(data), false, {
+    onTool: item => seen.push([item.call_id, item.status, item.detail]),
+  })
+  assert.deepEqual(seen, [
+    ['c1', 'running', '等价类'],
+    ['c1', 'done', '命中 4 段'],
+  ])
+  assert.deepEqual(events, [['done', 43, 'completed']])
+})
+
+test('getConversation maps persisted tool_trace to camelCase toolTrace', async t => {
+  globalThis.window = { localStorage: { getItem: () => null } }
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
+    id: 1, course_id: 2, title: '复习', created_at: '', updated_at: '',
+    messages: [
+      { id: 1, role: 'user', content: '帮助我复习软件测试', citations: [], tool_trace: [] },
+      {
+        id: 2, role: 'assistant', content: '提纲[1]', citations: [], reasoning_ms: 120,
+        tool_trace: [{ call_id: 'c1', round: 1, name: 'read_document', label: '阅读文档原文', status: 'done', detail: 'seq 0–11', duration_ms: 8 }],
+      },
+    ],
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+  const detail = await getConversation(1)
+  assert.equal(detail.messages[0].toolTrace.length, 0)
+  assert.equal(detail.messages[1].reasoningMs, 120)
+  assert.equal(detail.messages[1].toolTrace[0].label, '阅读文档原文')
+  assert.equal(detail.messages[1].tool_trace, undefined)
+})
+

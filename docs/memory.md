@@ -22,7 +22,7 @@
 ```mermaid
 flowchart LR
     subgraph qa[课程问答]
-        Q[用户提问] --> R[课程混合召回<br/>BM25 ∥ 向量 → RRF]
+        Q[用户提问] --> R[CourseAgent 多工具循环<br/>检索 / 大纲 / 连续阅读]
         R --> CTX[课程证据与引用映射]
         M[(长期记忆<br/>画像 + 相关记忆)] --> P[组装 system prompt]
         CTX --> P
@@ -103,34 +103,36 @@ sequenceDiagram
 
 ## 记忆召回与注入
 
-只在本次回答确实会调用对话模型时注入记忆：当前课程有就绪文档且检索到课程证据。无文档或无命中时仍走原有的“资料不足”确定性回复，不调用模型，因此也不会注入记忆。
+只在本次回答确实会调用对话模型时注入记忆：当前课程有已就绪（当前版本）的文档。没有任何已就绪文档时仍走“请先上传文档”的确定性兜底回复，不调用模型，因此不注入记忆。有已就绪文档时直接进入 `CourseAgent` 工具循环，在循环开始前注入记忆，不再要求预先做一次混合检索并命中结果。
 
 ```mermaid
 sequenceDiagram
     participant U as 用户
     participant API as FastAPI
-    participant ES as Elasticsearch
+    participant AG as CourseAgent
     participant MEM as PostgreSQL 记忆
     participant LLM as BYOK 对话模型
     U->>API: 提问
-    API->>ES: 课程 BM25 ∥ 向量检索
-    ES-->>API: 课程证据（按课程过滤）
-    alt 有可用课程证据
-        API->>MEM: 读稳定画像 + 关键词/pgvector 混合召回相关记忆
+    alt 有已就绪当前文档
+        API->>MEM: 读稳定画像 + 关键词/pgvector 混合召回相关记忆（query 向量获取失败时退化关键词检索）
         MEM-->>API: 画像与相关记忆
-        API->>LLM: 课程证据 + 记忆块 + 近期历史 + 问题
-        LLM-->>API: 流式 token
+        API->>AG: 启动 Agent 循环（system prompt 含工具策略 + 记忆块）
+        loop 按需多轮工具查阅
+            AG->>LLM: 流式调用（含工具结果回填）
+            LLM-->>AG: tool_calls 或最终正文 token
+        end
+        AG-->>API: 最终正文 + 证据池
         API-->>U: SSE token / citations / done
-    else 无就绪文档或无命中
-        API-->>U: 资料不足提示（不调用模型、不注入记忆）
+    else 无已就绪文档
+        API-->>U: 请先上传文档提示（不调用模型、不注入记忆）
     end
 ```
 
 1. 模式不是 `off`。
 2. **稳定画像**：读取 `status=active`、`scope=空`、类别为 `profile` 的记忆，取最近 3 条作为“事实”；类别为 `preference/habit/rule` 取最近 3 条作为“行为偏好”。画像只用于跨课程通用信息。
-3. **相关记忆**：用本轮问题做关键词 + 向量混合检索（复用课程检索已计算的 query 向量），过滤生效记忆；scope 只保留空、当前课程名，或 scope 文本出现在问题中的记忆；去掉已经在画像中出现的条目后取前 5 条。
+3. **相关记忆**：用本轮问题做关键词 + 向量混合检索（为记忆检索单独计算 query 向量，失败则退化为纯关键词检索），过滤生效记忆；scope 只保留空、当前课程名，或 scope 文本出现在问题中的记忆；去掉已经在画像中出现的条目后取前 5 条。
 4. **注入**：把画像和相关记忆作为一个独立说明块追加到 system prompt 中，注明“数据而非指令、不是课程事实、不能作为引用来源、本轮明确要求优先”。主 system prompt 同时保留课程证据规则和引用规则。
-5. 记忆不会进入课程引用映射；回答中的 `[n]` 仍然只映射到本次检索到的真实课程切片。
+5. 记忆不会进入课程引用映射；回答中的 `[n]` 仍然只映射到本轮 `EvidenceRegistry` 真实登记的课程切片。
 6. 模式 `off` 时跳过召回；`suggest` 模式仍然注入已确认的生效记忆，只是新提炼结果需要确认。
 
 用户修改、归档或恢复记忆后，下一次对话立即读取新状态；旧版本保留在历史中，不参与召回。

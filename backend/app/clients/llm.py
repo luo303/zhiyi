@@ -15,6 +15,21 @@ class ChatConfigurationError(ValueError):
 class ChatProviderError(RuntimeError):
     """Safe, user-facing chat provider failure."""
 
+    def __init__(self, message: str, *, status_code: int | None = None, detail: str = "") -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.detail = detail or message
+
+
+@dataclass(frozen=True)
+class ToolCallPart:
+    """One streamed fragment of a tool call (concatenated by `index` by the caller)."""
+
+    index: int
+    id: str = ""
+    name: str = ""
+    arguments: str = ""
+
 
 @dataclass(frozen=True)
 class ChatDelta:
@@ -22,6 +37,7 @@ class ChatDelta:
 
     content: str = ""
     reasoning: str = ""
+    tool_calls: tuple[ToolCallPart, ...] = ()
 
 
 class ThinkTagFilter:
@@ -147,6 +163,20 @@ def _provider_error(status_code: int, body: bytes) -> str:
     return f"{prefix}：{detail}" if detail else prefix
 
 
+def _provider_detail(body: bytes) -> str:
+    try:
+        payload = json.loads(body.decode("utf-8", "replace"))
+    except (ValueError, TypeError):
+        return body.decode("utf-8", "replace")[:500]
+    if isinstance(payload, dict):
+        error = payload.get("error")
+        if isinstance(error, dict):
+            return str(error.get("message") or error.get("code") or "")[:500]
+        if isinstance(error, str):
+            return error[:500]
+    return body.decode("utf-8", "replace")[:500]
+
+
 def _json_error(payload: Any) -> str | None:
     if not isinstance(payload, dict) or "error" not in payload:
         return None
@@ -164,16 +194,35 @@ def _delta_reasoning(delta: dict[str, Any]) -> str:
     return ""
 
 
+def _tool_call_parts(raw_calls: Any) -> tuple[ToolCallPart, ...]:
+    if not isinstance(raw_calls, list):
+        return ()
+    parts: list[ToolCallPart] = []
+    for position, item in enumerate(raw_calls):
+        if not isinstance(item, dict):
+            continue
+        index = item.get("index")
+        if not isinstance(index, int) or isinstance(index, bool):
+            index = position
+        function = item.get("function") if isinstance(item.get("function"), dict) else {}
+        call_id = item.get("id") if isinstance(item.get("id"), str) else ""
+        name = function.get("name") if isinstance(function.get("name"), str) else ""
+        arguments = function.get("arguments") if isinstance(function.get("arguments"), str) else ""
+        parts.append(ToolCallPart(index=index, id=call_id, name=name, arguments=arguments))
+    return tuple(parts)
+
+
 async def stream_chat_completion(
     *,
     base_url: str,
     api_key: str,
     model: str,
-    messages: Sequence[dict[str, str]],
+    messages: Sequence[dict[str, Any]],
     max_tokens: int,
     cancel_event: threading.Event | None = None,
+    tools: Sequence[dict[str, Any]] | None = None,
 ) -> AsyncIterator[ChatDelta]:
-    """Yield content and reasoning deltas from an OpenAI Chat Completions provider.
+    """Yield content, reasoning and raw tool_call parts from OpenAI Chat Completions.
 
     Closing the async generator (or setting `cancel_event`) closes the upstream HTTP
     stream immediately so the provider stops generating and billing tokens.
@@ -184,12 +233,15 @@ async def stream_chat_completion(
         "Content-Type": "application/json",
         "Accept": "text/event-stream",
     }
-    payload = {
+    payload: dict[str, Any] = {
         "model": model,
         "messages": list(messages),
         "stream": True,
         "max_tokens": max_tokens,
     }
+    if tools:
+        payload["tools"] = list(tools)
+        payload["tool_choice"] = "auto"
     timeout = httpx2.Timeout(connect=10.0, read=120.0, write=30.0, pool=10.0)
     cancelled = cancel_event if cancel_event is not None else threading.Event()
     try:
@@ -197,7 +249,11 @@ async def stream_chat_completion(
             async with client.stream("POST", endpoint, headers=headers, json=payload) as response:
                 if response.status_code >= 400:
                     body = await response.aread()
-                    raise ChatProviderError(_provider_error(response.status_code, body))
+                    raise ChatProviderError(
+                        _provider_error(response.status_code, body),
+                        status_code=response.status_code,
+                        detail=_provider_detail(body),
+                    )
                 content_type = response.headers.get("content-type", "")
                 think_filter = ThinkTagFilter()
                 if "application/json" in content_type:
@@ -208,10 +264,20 @@ async def stream_chat_completion(
                         content = message.get("content")
                         parsed = think_filter.feed(content if isinstance(content, str) else "")
                         tail = think_filter.flush()
-                        yield ChatDelta(
-                            content=parsed.content + tail.content,
-                            reasoning=reasoning + parsed.reasoning + tail.reasoning,
-                        )
+                        tool_parts = _tool_call_parts(message.get("tool_calls"))
+                        if (
+                            parsed.content
+                            or parsed.reasoning
+                            or reasoning
+                            or tail.content
+                            or tail.reasoning
+                            or tool_parts
+                        ):
+                            yield ChatDelta(
+                                content=parsed.content + tail.content,
+                                reasoning=reasoning + parsed.reasoning + tail.reasoning,
+                                tool_calls=tool_parts,
+                            )
                     return
 
                 async for raw in response.aiter_lines():
@@ -244,11 +310,13 @@ async def stream_chat_completion(
                     delta = choice.get("delta") if isinstance(choice.get("delta"), dict) else {}
                     reasoning = _delta_reasoning(delta)
                     content = delta.get("content")
+                    tool_parts = _tool_call_parts(delta.get("tool_calls"))
                     parsed = think_filter.feed(content if isinstance(content, str) else "")
-                    if parsed.content or parsed.reasoning or reasoning:
+                    if parsed.content or parsed.reasoning or reasoning or tool_parts:
                         yield ChatDelta(
                             content=parsed.content,
                             reasoning=reasoning + parsed.reasoning,
+                            tool_calls=tool_parts,
                         )
                 tail = think_filter.flush()
                 if tail.content or tail.reasoning:

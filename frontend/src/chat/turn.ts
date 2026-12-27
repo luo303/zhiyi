@@ -1,4 +1,4 @@
-import type { Citation, Message, Mode, StudyItem } from '../types'
+import type { Citation, Message, Mode, StudyItem, ToolTraceItem } from '../types'
 
 export type TurnStatus = 'streaming' | 'completed' | 'stopped' | 'failed'
 
@@ -11,6 +11,7 @@ export type LiveTurn = {
   reasoning: string
   citations: Citation[]
   citationsVerified: boolean
+  toolTrace: ToolTraceItem[]
   items: StudyItem[]
   userMessageId?: number
   messageId?: number
@@ -25,6 +26,7 @@ export type StreamEvent =
   | { type: 'status'; stage: string }
   | { type: 'user'; message_id: number }
   | { type: 'sources'; citations: Citation[] }
+  | { type: 'tool'; item: ToolTraceItem }
   | { type: 'reasoning'; delta: string }
   | { type: 'token'; delta: string }
   | { type: 'citations'; citations: Citation[] }
@@ -40,6 +42,7 @@ export type StreamEvent =
         status: string
         elapsed_ms: number
         reasoning_ms: number
+        tool_trace?: ToolTraceItem[]
       }
     }
   | { type: 'error'; message: string }
@@ -54,6 +57,7 @@ export function createLiveTurn(id: string, question: string, mode: Mode): LiveTu
     reasoning: '',
     citations: [],
     citationsVerified: false,
+    toolTrace: [],
     items: [],
     status: 'streaming',
     reasoningMs: 0,
@@ -76,6 +80,13 @@ export function applyStreamEvent(turn: LiveTurn, event: StreamEvent): LiveTurn {
       return { ...turn, userMessageId: event.message_id }
     case 'sources':
       return { ...turn, citations: event.citations }
+    case 'tool': {
+      const idx = turn.toolTrace.findIndex(item => item.call_id === event.item.call_id)
+      const next = [...turn.toolTrace]
+      if (idx >= 0) next[idx] = event.item
+      else next.push(event.item)
+      return { ...turn, toolTrace: next }
+    }
     case 'reasoning':
       return {
         ...turn,
@@ -108,6 +119,7 @@ export function applyStreamEvent(turn: LiveTurn, event: StreamEvent): LiveTurn {
         phase: 'writing',
         reasoningMs: payload.reasoning_ms || turn.reasoningMs,
         elapsedMs: payload.elapsed_ms ?? turn.elapsedMs,
+        toolTrace: payload.tool_trace ?? turn.toolTrace,
       }
     }
     case 'error':
@@ -131,6 +143,7 @@ export function liveTurnToMessage(turn: LiveTurn): Message {
     phase: turn.phase,
     citationsVerified: turn.citationsVerified,
     mode: turn.mode,
+    toolTrace: turn.toolTrace,
     reasoningMs: turn.reasoningMs,
     reasoningStartedAt: turn.reasoningStartedAt,
     elapsedMs: turn.elapsedMs,

@@ -97,7 +97,9 @@ def fake_models(monkeypatch):
     from app.clients import embedding
     from app.memory import extraction as extraction_module
 
-    fake = SimpleNamespace(chat_calls=[], extraction_calls=[], extraction_handler=None)
+    fake = SimpleNamespace(
+        chat_calls=[], extraction_calls=[], extraction_handler=None, chat_script=None
+    )
 
     def fake_embed_texts(texts):
         return [[0.01] * 1024 for _ in texts]
@@ -108,17 +110,42 @@ def fake_models(monkeypatch):
     from app.clients.llm import ChatDelta
 
     async def fake_stream_chat_completion(
-        *, base_url, api_key, model, messages, max_tokens, cancel_event=None
+        *, base_url, api_key, model, messages, max_tokens, cancel_event=None, tools=None
     ):
+        from app.clients.llm import ToolCallPart
+
         fake.chat_calls.append(
             {
                 "base_url": base_url,
                 "api_key": api_key,
                 "model": model,
-                "messages": messages,
+                "messages": [dict(m) for m in messages],
                 "max_tokens": max_tokens,
+                "tools": tools,
             }
         )
+        if fake.chat_script is not None:
+            async for d in fake.chat_script(
+                {"base_url": base_url, "api_key": api_key, "model": model, "messages": messages, "tools": tools}
+            ):
+                yield d
+            return
+
+        has_tool_result = any(m.get("role") == "tool" for m in messages) or any(
+            "<tool_response" in str(m.get("content") or "") for m in messages if m.get("role") == "user"
+        )
+        if not has_tool_result and tools:
+            yield ChatDelta(
+                tool_calls=(
+                    ToolCallPart(
+                        index=0,
+                        id="fake-search-1",
+                        name="search_hybrid",
+                        arguments='{"query": "等价类划分", "top_k": 4}',
+                    ),
+                )
+            )
+            return
         yield ChatDelta(content="根据课程资料，等价类划分是一种黑盒测试方法[1]。")
 
     def fake_complete_chat_completion(*, base_url, api_key, model, messages, max_tokens):

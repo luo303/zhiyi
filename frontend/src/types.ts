@@ -56,6 +56,16 @@ export type Citation = {
 
 export type MessageStatus = "completed" | "stopped" | "failed"
 
+export type ToolTraceItem = {
+  call_id: string
+  round: number
+  name: string
+  label: string
+  status: 'running' | 'done' | 'error' | 'skipped' | string
+  detail: string
+  duration_ms: number
+}
+
 export type Message = {
   id: number | string
   role: "user" | "assistant"
@@ -63,6 +73,7 @@ export type Message = {
   reasoning?: string
   status?: MessageStatus
   citations: Citation[]
+  toolTrace?: ToolTraceItem[]
   created_at?: string
   items?: StudyItem[]
   /** Live-turn-only rendering hints; absent on persisted messages. */

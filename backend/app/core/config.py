@@ -47,6 +47,13 @@ class Settings(BaseSettings):
     chat_history_messages: int = Field(default=10, ge=0, le=50)
     llm_max_tokens: int = Field(default=4096, ge=64, le=32768)
 
+    # Course agent tool loop budgets.
+    agent_native_tools: bool = True
+    agent_max_tool_rounds: int = Field(default=12, ge=1, le=50)
+    agent_max_tool_calls: int = Field(default=40, ge=1, le=200)
+    agent_tool_context_chars: int = Field(default=90000, ge=8000, le=400000)
+    agent_max_registry_size: int = Field(default=200, ge=10, le=1000)
+
     @property
     def postgres_conninfo(self) -> dict[str, Any]:
         return {

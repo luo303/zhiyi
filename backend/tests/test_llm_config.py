@@ -248,3 +248,87 @@ def test_stream_chat_completion_stops_cleanly_on_cancel_event() -> None:
 
         result = asyncio.run(run())
     assert len(result) == 1 and result[0].content == "第一段"
+
+
+def test_stream_chat_completion_sends_tools_only_when_provided() -> None:
+    captured: list[dict] = []
+
+    def handler(request):
+        captured.append(llm.json.loads(request.content))
+        return llm.httpx2.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content="".join(_sse_payloads([{"choices": [{"delta": {"content": "ok"}}]}])).encode(),
+        )
+
+    transport = llm.httpx2.MockTransport(handler)
+    tools = [{"type": "function", "function": {"name": "search_hybrid", "parameters": {"type": "object"}}}]
+    with _mock_async_client_factory(transport):
+        out = asyncio.run(_collect_async_deltas(tools=tools))
+    assert "".join(d.content for d in out) == "ok"
+    assert captured[0]["tools"] == tools
+    assert captured[0]["tool_choice"] == "auto"
+    assert "enable_thinking" not in captured[0]
+
+    captured.clear()
+    with _mock_async_client_factory(transport):
+        asyncio.run(_collect_async_deltas())
+    assert "tools" not in captured[0]
+    assert "tool_choice" not in captured[0]
+
+
+def test_stream_chat_completion_parses_streamed_tool_call_parts_and_json_fallback() -> None:
+    chunks = _sse_payloads([
+        {"choices": [{"delta": {"reasoning_content": "先查"}}]},
+        {"choices": [{"delta": {"tool_calls": [
+            {"index": 0, "id": "call_1", "type": "function", "function": {"name": "read_doc", "arguments": "{\"doc"}},
+            {"index": 1, "id": "call_2", "type": "function", "function": {"name": "search", "arguments": "{\"q\""}},
+        ]}}]},
+        {"choices": [{"delta": {"tool_calls": [
+            {"index": 0, "function": {"arguments": "ument_id\": 3}"}},
+            {"index": 1, "function": {"arguments": ": \"边界\"}"}},
+        ]}}]},
+    ])
+    transport = llm.httpx2.MockTransport(
+        lambda request: llm.httpx2.Response(
+            200, headers={"content-type": "text/event-stream"},
+            stream=_byte_chunk_transport(chunks, chunk_bytes=2),
+        )
+    )
+    with _mock_async_client_factory(transport):
+        out = asyncio.run(_collect_async_deltas())
+    parts = [p for d in out for p in d.tool_calls]
+    assert len(parts) == 4
+    assert parts[0].index == 0 and parts[0].id == "call_1" and parts[0].name == "read_doc"
+    assert "".join(p.arguments for p in parts if p.index == 0) == '{"document_id": 3}'
+    assert "".join(p.arguments for p in parts if p.index == 1) == '{"q": "边界"}'
+    assert "".join(d.reasoning for d in out) == "先查"
+
+    transport_json = llm.httpx2.MockTransport(
+        lambda request: llm.httpx2.Response(
+            200,
+            headers={"content-type": "application/json"},
+            json={"choices": [{"message": {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [{"id": "call_9", "type": "function", "function": {"name": "list_documents", "arguments": "{}"}}],
+            }}]},
+        )
+    )
+    with _mock_async_client_factory(transport_json):
+        out_json = asyncio.run(_collect_async_deltas())
+    flat = [p for d in out_json for p in d.tool_calls]
+    assert len(flat) == 1 and flat[0].id == "call_9" and flat[0].name == "list_documents" and flat[0].arguments == "{}"
+
+
+def test_chat_provider_error_carries_status_code_and_detail() -> None:
+    transport = llm.httpx2.MockTransport(
+        lambda request: llm.httpx2.Response(
+            400, json={"error": {"message": "Invalid parameter: tools is not supported by this model"}}
+        )
+    )
+    with _mock_async_client_factory(transport):
+        with pytest.raises(llm.ChatProviderError) as excinfo:
+            asyncio.run(_collect_async_deltas(tools=[{"type": "function", "function": {"name": "x"}}]))
+    assert excinfo.value.status_code == 400
+    assert "tools" in excinfo.value.detail
