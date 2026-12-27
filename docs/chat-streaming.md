@@ -54,7 +54,8 @@ sequenceDiagram
 
 ### 思考来源与清洗规则
 
-- **被动解析，不传额外思考参数**：请求体包含 `{model, messages, stream: true, max_tokens}`（原生工具模式首轮/工具轮额外带 `tools` 与 `tool_choice: "auto"`），不发送 `enable_thinking` 等字段，避免 OpenAI 兼容服务报 400，也不伪造思考。
+- **被动解析，不传额外思考参数**：请求体包含 `{model, messages, stream: true, max_tokens}`（`max_tokens` 即 `LLM_MAX_TOKENS`，默认 `8192`，思考与正文共享；原生工具模式首轮/工具轮额外带 `tools` 与 `tool_choice: "auto"`），不发送 `enable_thinking` 等字段，避免 OpenAI 兼容服务报 400，也不伪造思考。
+- **截断自动续写**：`llm.py` 透传每个 chunk 的 `finish_reason`。当某轮无工具调用但 `finish_reason == 'length'` 时，`CourseAgent` 把本轮已输出正文作为 `assistant` 消息回填并追加续写提示（正文为空则提示精简思考直接作答），下一轮不发送 `tools`、关闭 40 字前言 lookahead 直接透传正文 token，并剥掉续写首段开头的换行；默认最多自动续写 `LLM_MAX_CONTINUATIONS=3` 次，超限后正文末尾附明确提示。所有续写片段在前端看来只是连续的 `token` 事件流，完成后对拼接后的全文统一做引用映射与练习解析。
 - **三类思考来源**：`delta.reasoning_content`、`delta.reasoning`、以及正文开头的 `<think>...</think>` 标签。
 - `ThinkTagFilter`（`backend/app/clients/llm.py`）状态机处理 TCP 任意拆包（如 `<th` + `ink>`、`</th` + `ink>`）：只在正文最开头的 `<think>` 生效；思考段内最多保留 7 字符缓冲匹配闭合标签；代码块或正文中段的 `<think>` 原样作为正文输出。
 - 非流式 `application/json` 响应兜底读取 `message.content`、`message.reasoning_content`/`reasoning` 与 `message.tool_calls`。
@@ -144,7 +145,7 @@ Agent 改造没有修改 `search_hybrid` 的 BM25/kNN 查询体、`candidate_k`�
 
 ## 验证与测试结果
 
-- 后端：`PYTHONPATH=backend .venv/bin/python -m pytest -q` → **64 passed, 30 skipped**；`ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q` → **94 passed**。
+- 后端：`PYTHONPATH=backend .venv/bin/python -m pytest -q` → **72 passed, 30 skipped**；`ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q` → **102 passed**（含 `finish_reason='length'` 自动续写、续写预算上限、跨截断点引用映射与 `finish_reason` SSE/JSON 透传单测）。
   - `backend/tests/test_chat_streaming.py` 启动真实双 uvicorn（假 OpenAI 流式上游 + `create_app()`）与真实 TCP 客户端：覆盖工具调用轮次（前言转入思考面板、SSE `tool(running→done)`/`sources`/`citations` 顺序、`reasoning_chars` 偏移准确且 `done`/落库一致、`tool_trace` 落库、下一轮 prompt 不含上一轮工具轨迹）、真实断连后上游连接被关闭且 `stopped` 部分回答（含已执行 `tool_trace`）落库、记忆提炼计数不变。
   - 单元测试覆盖 `tool_calls` 跨 chunk 拆分拼接、1 字节/3 字节 `<think>` 与 `<tool_call>` 拆包、原生 400 降级文本协议与 JSON 兜底。
 - 迁移：`0008`–`0010` 均在独立临时数据库实测 `up → down → up`（列增删正确、版本 clean），并已应用到开发库（当前 `version: 10 (clean)`）。E2E 与实测用的临时数据库、ES 索引、MinIO bucket 已全部删除。

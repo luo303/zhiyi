@@ -368,3 +368,126 @@ def test_cancellation_stops_loop_before_next_llm_round():
     assert calls["n"] == 1
     complete = next((e.data for e in events if e.kind == "complete"), None)
     assert complete is not None and complete["cancelled"] is True
+
+
+def _run_agent_with_settings(agent, stream_fn, settings):
+    async def run():
+        events = []
+        calls = []
+
+        async def s(**kw):
+            calls.append(kw)
+            res = stream_fn(kw, len(calls))
+            if hasattr(res, "__aiter__"):
+                async for d in res:
+                    yield d
+            else:
+                for d in res:
+                    yield d
+
+        async for ev in agent.run(
+            model_config={"base_url": "https://e.com/v1", "api_key": "sk", "model": "m"},
+            history=[], content="帮助我复习软件测试", mode="auto",
+            ready_docs=[{"id": 1, "filename": "01概述.pptx", "version": 1, "chunk_count": 50}],
+            course_id=1, course_title="软件测试", memory_context="",
+            settings=settings, stream_fn=s, cancel_event=threading.Event(), is_disconnected=lambda: False,
+        ):
+            events.append(ev)
+        return events, calls
+
+    return asyncio.run(run())
+
+
+def test_agent_continues_answer_when_finish_reason_is_length():
+    """A 'length' cut-off must stitch continuation text seamlessly without new tools."""
+    settings = _settings()
+    settings.llm_max_continuations = 3
+
+    def script(kw, n):
+        if n == 1:
+            return [
+                ChatDelta(reasoning="先整理覆盖准则"),
+                ChatDelta(content="全使用要求覆盖每个定义到每"),
+                ChatDelta(content="个子路径，例如 TC1", finish_reason="length"),
+            ]
+        return [ChatDelta(content="以及 TC2。以上即完整定义。"), ChatDelta(finish_reason="stop")]
+
+    events, calls = _run_agent_with_settings(CourseAgent(), script, settings)
+    tokens = "".join(e.data["delta"] for e in events if e.kind == "token")
+    complete = next(e.data for e in events if e.kind == "complete")
+
+    assert tokens == "全使用要求覆盖每个定义到每个子路径，例如 TC1以及 TC2。以上即完整定义。"
+    assert complete["answer"] == tokens
+    assert complete["cancelled"] is False
+    assert len(calls) == 2
+    # Continuation sends prior partial text as assistant message + a continuation user instruction, and no tools.
+    msgs = calls[1]["messages"]
+    assert msgs[-2] == {"role": "assistant", "content": "全使用要求覆盖每个定义到每个子路径，例如 TC1"}
+    assert msgs[-1]["role"] == "user" and "继续" in msgs[-1]["content"]
+    assert calls[1]["tools"] is None
+
+
+def test_agent_continues_cut_table_without_inserting_extra_newlines():
+    settings = _settings()
+    settings.llm_max_continuations = 2
+
+    def script(kw, n):
+        if n == 1:
+            return [ChatDelta(content="| 准则 | 说明 |\n|---|---|\n| 全使用 | 覆盖", finish_reason="length")]
+        return [ChatDelta(content="所有子路径 |", finish_reason="stop")]
+
+    events, _ = _run_agent_with_settings(CourseAgent(), script, settings)
+    tokens = "".join(e.data["delta"] for e in events if e.kind == "token")
+    assert tokens.endswith("| 全使用 | 覆盖所有子路径 |")
+    assert "\n\n" not in tokens.split("覆盖")[1]
+
+
+def test_agent_bounds_continuations_and_marks_truncated_tail():
+    settings = _settings()
+    settings.llm_max_continuations = 2
+
+    def script(kw, n):
+        return [ChatDelta(content=f"段{n}"), ChatDelta(finish_reason="length")]
+
+    events, calls = _run_agent_with_settings(CourseAgent(), script, settings)
+    tokens = "".join(e.data["delta"] for e in events if e.kind == "token")
+    # 1 initial round + 2 continuations = 3 calls total; after exhausting, tail hint added.
+    assert len(calls) == 3
+    assert tokens.startswith("段1段2段3")
+    assert "输出长度上限" in tokens and "继续" in tokens
+
+
+def test_agent_does_not_continue_tool_calls_even_if_finish_reason_is_length():
+    settings = _settings()
+    settings.llm_max_continuations = 3
+
+    def script(kw, n):
+        if n == 1:
+            yield ChatDelta(tool_calls=(ToolCallPart(index=0, id="a", name="search_hybrid", arguments='{"query":"x"}'),), finish_reason="length")
+        else:
+            yield ChatDelta(content="最终答案 [1]")
+            yield ChatDelta(finish_reason="stop")
+
+    # search_hybrid will fail against real DB/ES inside tool? Use toolbox override or just verify it doesn't take continuation branch.
+    from app.agent.tools import ToolResult, ToolSpec
+    agent = CourseAgent()
+    agent.install_tool(ToolSpec(name="search_hybrid", label="混合检索", description="d", parameters={"type": "object", "properties": {}}, handler=lambda a, c: ToolResult(content="命中片段", detail="ok")))
+
+    events, calls = _run_agent_with_settings(agent, script, settings)
+    assert len(calls) == 2
+    assert any(e.kind == "tool" for e in events)
+
+
+def test_agent_continuing_streams_does_not_persist_partial_answer_after_first_piece():
+    """Citations & study validation still run on the stitched complete text (see chat.py)."""
+    settings = _settings()
+    settings.llm_max_continuations = 1
+
+    def script(kw, n):
+        if n == 1:
+            return [ChatDelta(content="等价类划分属于黑盒方法["), ChatDelta(content="", finish_reason="length")]
+        return [ChatDelta(content="1]。"), ChatDelta(finish_reason="stop")]
+
+    events, _ = _run_agent_with_settings(CourseAgent(), script, settings)
+    tokens = "".join(e.data["delta"] for e in events if e.kind == "token")
+    assert tokens == "等价类划分属于黑盒方法[1]。"

@@ -38,6 +38,7 @@ class ChatDelta:
     content: str = ""
     reasoning: str = ""
     tool_calls: tuple[ToolCallPart, ...] = ()
+    finish_reason: str = ""
 
 
 class ThinkTagFilter:
@@ -258,7 +259,11 @@ async def stream_chat_completion(
                 think_filter = ThinkTagFilter()
                 if "application/json" in content_type:
                     data = response.json()
-                    message = data.get("choices", [{}])[0].get("message", {})
+                    choices = data.get("choices", []) if isinstance(data, dict) else []
+                    choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+                    message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
+                    raw_finish = choice.get("finish_reason")
+                    finish_reason = raw_finish if isinstance(raw_finish, str) else ""
                     if isinstance(message, dict):
                         reasoning = _delta_reasoning(message)
                         content = message.get("content")
@@ -277,7 +282,12 @@ async def stream_chat_completion(
                                 content=parsed.content + tail.content,
                                 reasoning=reasoning + parsed.reasoning + tail.reasoning,
                                 tool_calls=tool_parts,
+                                finish_reason=finish_reason,
                             )
+                        if finish_reason and not (parsed.content or tail.content or reasoning or parsed.reasoning or tool_parts):
+                            yield ChatDelta(finish_reason=finish_reason)
+                    elif finish_reason:
+                        yield ChatDelta(finish_reason=finish_reason)
                     return
 
                 async for raw in response.aiter_lines():
@@ -308,15 +318,18 @@ async def stream_chat_completion(
                         continue
                     choice = choices[0] if isinstance(choices[0], dict) else {}
                     delta = choice.get("delta") if isinstance(choice.get("delta"), dict) else {}
+                    raw_finish = choice.get("finish_reason")
+                    finish_reason = raw_finish if isinstance(raw_finish, str) else ""
                     reasoning = _delta_reasoning(delta)
                     content = delta.get("content")
                     tool_parts = _tool_call_parts(delta.get("tool_calls"))
                     parsed = think_filter.feed(content if isinstance(content, str) else "")
-                    if parsed.content or parsed.reasoning or reasoning or tool_parts:
+                    if parsed.content or parsed.reasoning or reasoning or tool_parts or finish_reason:
                         yield ChatDelta(
                             content=parsed.content,
                             reasoning=reasoning + parsed.reasoning,
                             tool_calls=tool_parts,
+                            finish_reason=finish_reason,
                         )
                 tail = think_filter.flush()
                 if tail.content or tail.reasoning:

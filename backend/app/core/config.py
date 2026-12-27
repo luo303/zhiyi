@@ -45,7 +45,8 @@ class Settings(BaseSettings):
     retrieval_candidate_k: int = Field(default=20, ge=1, le=100)
     retrieval_top_k: int = Field(default=8, ge=1, le=50)
     chat_history_messages: int = Field(default=10, ge=0, le=50)
-    llm_max_tokens: int = Field(default=4096, ge=64, le=32768)
+    llm_max_tokens: int = Field(default=8192, ge=64, le=32768)
+    llm_max_continuations: int = Field(default=3, ge=0, le=8)
 
     # Course agent tool loop budgets.
     agent_native_tools: bool = True

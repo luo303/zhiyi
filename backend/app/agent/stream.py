@@ -110,13 +110,15 @@ class StreamRoundParser:
       ("notice", text)    -- tool-round preamble text shown in the thinking panel only
     """
 
-    def __init__(self, *, native_tools: bool) -> None:
+    def __init__(self, *, native_tools: bool, lookahead: bool = True) -> None:
         self.native_tools = native_tools
         self._buckets: dict[int, _CallBucket] = {}
         self._tag_filter = None if native_tools else ToolTagFilter()
         self._lookahead: list[str] = []
         self._lookahead_len = 0
-        self._released = False
+        # Continuation rounds are already inside the verified answer body, so
+        # they stream tokens immediately without the preamble lookahead buffer.
+        self._released = not lookahead
         self._saw_tool_signal = False
         self._extra_calls: list[ParsedToolCall] = []
         self._finalized_calls: list[ParsedToolCall] | None = None

@@ -115,6 +115,22 @@ sequenceDiagram
 3. `CourseAgent` 把 `notice` 合并进 `reasoning` 流（发 `AgentEvent("reasoning")`），只进思考面板展示与 `messages.reasoning`（受 `REASONING_STORE_LIMIT=16000` 截断），不进 `answer_parts`。
 4. 若缓冲达到 40 字仍未见工具信号，判定为正式作答并开始实时透传 `token`；若流结束仍不足 40 字且无工具调用，`finish()` 将残余缓冲作为 `token` 吐出，避免短回答被吞。
 
+## 输出上限与自动续写（防截断）
+
+OpenAI Chat Completions 的 `max_tokens` 限制的是**单次请求“思考（`reasoning_content`）+ 正文（`content`）”的总输出 token 数**，不是纯正文字数。推理模型在复杂复习/对比题上思考常消耗数千 token，原先默认 `4096` 时经常思考完正文刚写一半就被上游以 `finish_reason="length"` 截断。
+
+现在的处理链路：
+
+1. **提高默认上限**：`LLM_MAX_TOKENS` 默认从 `4096` 提升到 `8192`（范围 64–32768），给思考与正文留足空间。
+2. **透传 `finish_reason`**：`llm.py` 的 `ChatDelta` 增加 `finish_reason` 字段，SSE 流末尾空 `delta` 带 `finish_reason` 的分片与 JSON 兜底都原样透出（正文为空但有 `finish_reason` 时单独 yield 一条 `ChatDelta(finish_reason=...)`）。
+3. **`CourseAgent` 有界自动续写**：某轮无工具调用且 `finish_reason` 为 `length`、`not force_final` 且 `continuations_done < llm_max_continuations`（默认 `3`，即最多 1 次首发 + 3 次续写）时，自动追加下一轮 LLM 请求继续流式输出，前端 `token` 事件无感衔接：
+   - 本轮已输出正文非空：把本轮正文作为 `role="assistant"` 消息追加到 `llm_messages`，再追加一条 `role="user"` 提示（从最后一个字直接续写、不换行重起、不重复前文、不写前言、不调工具）；下一轮以 `stitch=True` 运行 `StreamRoundParser`（`lookahead=False` 直接透传正文，不走 40 字前言缓冲），并剥掉续写片段开头的 `\r\n`，避免在半句或 Markdown 表格行中间多插换行。
+   - 本轮正文为空（全是思考就耗尽额度）：追加提示“精简思考，直接输出完整回答正文”，下一轮同样关闭 lookahead 并请求正文。
+   - 续写请求一律不传 `tools`（`round_tools=False`），防止续写中途又去调工具。
+   - 有工具调用的轮次即使带 `finish_reason='length'` 也不续写，按正常工具分支执行。
+   - 达到续写次数上限仍未写完且已有正文时，正文末尾追加一条引用块提示（`> 已达到本轮最大连续输出长度上限…发送“继续”可让我接着往下写。`），同时正常发 `complete` 并映射引用、保存练习与记忆来源（`status='completed'`）。
+4. **引用跨截断点映射**：`_extract_citations` 始终对拼接后的完整 `answer` 执行一次，因此即使 `[1]` 恰好横跨两次生成边界也能正确映射为真实切片。
+
 ## 引用编号池、缓存与预算护栏
 
 - **全局引用编号池 `EvidenceRegistry`**：本轮内按 `chunk_id` 去重，首次出现分配递增编号 `1..N`（默认上限 `agent_max_registry_size=200`）。`read_document` 和两种检索共享同一编号池，重复读到的切片标注“（同前次已读）”并复用原编号；编号池满员后新增的切片明确提示“未分配引用编号，请勿引用本条”。
@@ -130,11 +146,13 @@ sequenceDiagram
 | `AGENT_MAX_TOOL_CALLS` | `40` | 单轮提问最多实际执行多少次工具调用（范围 1–200） |
 | `AGENT_TOOL_CONTEXT_CHARS` | `90000` | 工具结果消息累计字符预算（范围 8000–400000） |
 | `AGENT_MAX_REGISTRY_SIZE` | `200` | 单轮 `EvidenceRegistry` 最大编号数（范围 10–1000） |
+| `LLM_MAX_TOKENS` | `8192` | 单次 LLM 请求输出 token 上限（思考与正文共享，范围 64–32768） |
+| `LLM_MAX_CONTINUATIONS` | `3` | `finish_reason='length'` 时单轮回答最多自动续写次数（范围 0–8，设为 0 关闭自动续写） |
 
   - 超出单次工具调用次数预算的调用不执行，标为 `status="skipped"` 并在结果里说明。
   - 达到轮数或次数预算后设置 `force_final=True`：追加 user 提示强制作答，下一轮不再发送 `tools`（原生模式），并忽略该轮任何工具调用请求；若最终仍无正文则给出明确兜底文案。
   - 每次回填后检查工具消息总字符数，超过 `tool_context_chars` 时从**最旧**的工具结果开始折叠（保留前 300 字 + 该结果中出现过的引用编号列表 + 提示可重新读取），折叠后编号仍然有效。
-  - 模型输出完全空白且未调用工具时，非强制收尾阶段最多追加一次提示重试。
+  - 模型输出完全空白且未调用工具时，非强制收尾阶段最多追加一次提示重试（`finish_reason='length'` 的空正文优先走上面的“精简思考直接输出正文”续写分支）。
 
 ## 停止、断连与练习/记忆边界
 
@@ -202,15 +220,15 @@ ALTER TABLE messages
 
 ### 自动化测试
 
-- 后端单元测试：`PYTHONPATH=backend .venv/bin/python -m pytest -q` → **64 passed, 30 skipped**。
-- 后端全量（真实 PG/ES/MinIO 集成）：`ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q` → **94 passed**。覆盖：
+- 后端单元测试：`PYTHONPATH=backend .venv/bin/python -m pytest -q` → **72 passed, 30 skipped**。
+- 后端全量（真实 PG/ES/MinIO 集成）：`ZHIYI_INTEGRATION=1 PYTHONPATH=backend .venv/bin/python -m pytest -q` → **102 passed**。覆盖：
   - `test_agent_stream.py`（8 个）：流式 `tool_calls` 分片拼接、多 index 并行、跨 chunk `<tool_call>` 拆分与相似文本保留、前瞻缓冲路由（工具前言转 `notice`、短正文不丢）。
   - `test_agent_tools.py`（7 个集成）：工具 schema、跨课程/历史版本/`deleting` 隔离、分页连续读取与编号复用、`search_keyword` 对 `%` 的安全匹配、`search_hybrid` 精炼 query 与结果缓存不重复调 Embedding。
-  - `test_agent_loop.py`（10 个）：多轮与并行工具调用、消息链合法且无 `reasoning`、空结果自我修正、预算耗尽强制收尾（最后一轮不带 `tools`）、文本 `<tool_call>` 降级协议、原生 400 降级而 401 不降级、未知工具/非法 JSON 容错、上下文预算折叠、quiz/记忆注入、取消后不再进入下一轮 LLM。
-  - `test_llm_config.py`：`tools` 请求体与 `tool_calls` SSE/JSON 解析、`ChatProviderError.status_code/detail`。
+  - `test_agent_loop.py`（15 个）：多轮与并行工具调用、消息链合法且无 `reasoning`、空结果自我修正、预算耗尽强制收尾（最后一轮不带 `tools`）、文本 `<tool_call>` 降级协议、原生 400 降级而 401 不降级、未知工具/非法 JSON 容错、上下文预算折叠、quiz/记忆注入、取消后不再进入下一轮 LLM，以及 5 个自动续写测试（`length` 无缝拼接且续写轮不带 `tools`、表格截断不插多余换行、续写次数上限与末尾提示、有工具调用时不触发续写、跨截断点 `[1]` 引用完整映射）。
+  - `test_llm_config.py`：`tools` 请求体与 `tool_calls` SSE/JSON 解析、`ChatProviderError.status_code/detail`、`finish_reason`（含 `length`）在 SSE 与 JSON 兜底中的透传、默认 `llm_max_tokens=8192` 与 `llm_max_continuations=3`。
   - `test_chat_streaming.py`（真实双 uvicorn + TCP 断连）：多轮工具前言进思考不进正文、SSE `tool(running→done)`/`sources`/`citations` 顺序、`tool_trace` 落库与读取、`reasoning_chars` 偏移准确性（并行工具共享同一偏移、`running → done` 不变、落库一致）、下一轮 prompt 不含上一轮工具轨迹、作答阶段断连立即关闭上游 HTTP 并落库 `stopped`（含已执行 `tool_trace`）且不触发记忆提炼。
 - 迁移 `0010`：在隔离临时数据库实测 `up → down → up`（列增删与默认值正确、`dirty=false`），临时库已删除；开发库已迁移至 `version: 10 (clean)`。
-- 前端：`npm run build`（含 `tsc --noEmit`）通过；`node --test tests/*.mjs` → **33 passed**（含 `tool` SSE 分发、`tool_trace` → `toolTrace` 映射、按 `call_id` 原地更新并保留 `reasoning_chars`、`done.tool_trace` 覆盖，`reasoning-timeline` 交错切片/并行成簇/无偏移兜底/越界裁剪/`running→done` 位置锚定，以及 `citation-placement` 上下翻转、窄屏不溢出与滚出边界返回 null）。
+- 前端：`npm run build`（含 `tsc --noEmit`）通过；`node --test tests/*.mjs` → **33 passed**（含 `tool` SSE 分发、`tool_trace` → `toolTrace` 映射、按 `call_id` 原地更新、`done.tool_trace` 覆盖，`reasoning-timeline` 交错切片/并行成簇/无偏移兜底/越界裁剪/`running→done` 位置锚定，以及 `citation-placement` 上下翻转/窄屏不溢出/滚出边界返回 null）。另在独立 Chrome 无头预览环境实测引用浮层卡片（浅色/深色主题、点击角标打开、下一处切换、Esc 关闭、`390px` 视口左右不溢出与短视口向上翻转）和思考-工具交错时间线的渲染效果。
 
 ### 真实课件 + 真实平台 Embedding 隔离实测
 

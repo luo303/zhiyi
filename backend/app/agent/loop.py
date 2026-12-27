@@ -327,6 +327,9 @@ class CourseAgent:
         empty_answer_retries = 0
         answer_parts: list[str] = []
         stage_sent: str | None = None
+        max_continuations = max(0, int(getattr(settings, "llm_max_continuations", 3)))
+        continuations_done = 0
+        is_continuation = False
 
         def emit_status(stage: str) -> AgentEvent | None:
             nonlocal stage_sent
@@ -364,14 +367,18 @@ class CourseAgent:
             )
 
         async def run_llm_round(
-            use_native: bool, pass_tools: bool, outcome: dict[str, Any]
+            use_native: bool, pass_tools: bool, outcome: dict[str, Any],
+            *, stitch: bool = False,
         ) -> AsyncIterator[AgentEvent]:
             """Yield AgentEvents; stores (parser, raw_content) into `outcome`."""
             ev = emit_status("thinking")
             if ev is not None:
                 yield ev
-            parser = StreamRoundParser(native_tools=use_native)
+            parser = StreamRoundParser(native_tools=use_native, lookahead=not stitch)
             raw_content_parts: list[str] = []
+            round_body_parts: list[str] = []
+            finish_reason = ""
+            stripped_leading_break = False
             tools_payload = self.toolbox.schemas() if pass_tools else None
             stream = stream_fn(
                 base_url=model_config["base_url"],
@@ -382,23 +389,35 @@ class CourseAgent:
                 cancel_event=cancel_event,
                 tools=tools_payload,
             )
+
+            def handle_piece(kind: str, text: str) -> list[AgentEvent]:
+                nonlocal stripped_leading_break
+                if kind == "reasoning":
+                    piece = emit_reasoning(text)
+                    return [piece] if piece else []
+                if kind == "notice":
+                    prefix = "" if not reasoning_parts or reasoning_parts[-1].endswith("\n") else "\n"
+                    piece = emit_reasoning(prefix + text)
+                    return [piece] if piece else []
+                if stitch and not stripped_leading_break:
+                    # Avoid breaking a half-written word or Markdown table row on resume.
+                    stripped = text.lstrip("\r\n")
+                    if not stripped:
+                        return []
+                    stripped_leading_break = True
+                    text = stripped
+                round_body_parts.append(text)
+                return emit_token(text)
+
             try:
                 async for delta in stream:
+                    if delta.finish_reason:
+                        finish_reason = delta.finish_reason
                     if delta.content:
                         raw_content_parts.append(delta.content)
                     for kind, text in parser.feed(delta):
-                        if kind == "reasoning":
-                            piece = emit_reasoning(text)
-                            if piece:
-                                yield piece
-                        elif kind == "notice":
-                            prefix = "" if not reasoning_parts or reasoning_parts[-1].endswith("\n") else "\n"
-                            piece = emit_reasoning(prefix + text)
-                            if piece:
-                                yield piece
-                        elif kind == "token":
-                            for ev_out in emit_token(text):
-                                yield ev_out
+                        for ev_out in handle_piece(kind, text):
+                            yield ev_out
                     if await _check_cancel(cancel_event, is_disconnected):
                         break
             finally:
@@ -408,19 +427,11 @@ class CourseAgent:
                     except Exception:
                         pass
             for kind, text in parser.finish():
-                if kind == "reasoning":
-                    piece = emit_reasoning(text)
-                    if piece:
-                        yield piece
-                elif kind == "notice":
-                    prefix = "" if not reasoning_parts or reasoning_parts[-1].endswith("\n") else "\n"
-                    piece = emit_reasoning(prefix + text)
-                    if piece:
-                        yield piece
-                elif kind == "token":
-                    for ev_out in emit_token(text):
-                        yield ev_out
+                for ev_out in handle_piece(kind, text):
+                    yield ev_out
             outcome["result"] = (parser, "".join(raw_content_parts))
+            outcome["finish_reason"] = finish_reason
+            outcome["body"] = "".join(round_body_parts)
 
         ev = emit_status("retrieving")
         if ev is not None:
@@ -432,12 +443,17 @@ class CourseAgent:
                 return
 
             use_native = native_active
-            round_tools = use_native and not force_final
-            parser: StreamRoundParser | None = None
-            round_raw_content = ""
+            round_tools = use_native and not force_final and not is_continuation
+            round_stitch = is_continuation
+            is_continuation = False
 
             outcome: dict[str, Any] = {}
-            gen = run_llm_round(use_native=use_native, pass_tools=round_tools, outcome=outcome)
+            gen = run_llm_round(
+                use_native=use_native,
+                pass_tools=round_tools,
+                outcome=outcome,
+                stitch=round_stitch,
+            )
             try:
                 async for item in gen:
                     yield item
@@ -468,7 +484,36 @@ class CourseAgent:
 
             calls = [] if force_final else parser.tool_calls()
             if not calls:
+                finish_reason = str(outcome.get("finish_reason") or "").strip().lower()
+                body_text = str(outcome.get("body") or "")
                 answer_so_far = "".join(answer_parts).strip()
+                if finish_reason == "length" and not force_final and continuations_done < max_continuations:
+                    continuations_done += 1
+                    if body_text.strip():
+                        llm_messages.append({"role": "assistant", "content": body_text})
+                        llm_messages.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "上一条回答因达到单次输出长度上限而被截断。请从截断的最后一个字直接继续输出剩余内容，"
+                                    "不要换行重起段落、不要重复前文、不要写开场白或总结性前言，也不要调用工具。"
+                                ),
+                            }
+                        )
+                        is_continuation = True
+                    else:
+                        # Reasoning consumed the whole token budget before any body text.
+                        llm_messages.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "刚才的生成达到单次输出长度上限，正文尚未输出。请精简思考，直接输出完整回答正文，"
+                                    "不要调用工具。"
+                                ),
+                            }
+                        )
+                    continue
+
                 if (
                     not answer_so_far
                     and not force_final
@@ -490,6 +535,10 @@ class CourseAgent:
                         else "对话模型没有返回正文内容，请稍后重试。"
                     )
                     for ev_out in emit_token(fallback):
+                        yield ev_out
+                elif finish_reason == "length" and answer_so_far:
+                    note = "\n\n> 已达到本轮最大连续输出长度上限，内容可能仍未完整，发送“继续”可让我接着往下写。"
+                    for ev_out in emit_token(note):
                         yield ev_out
                 yield complete_event(cancelled=False)
                 return

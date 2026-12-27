@@ -4,6 +4,7 @@ import threading
 import pytest
 
 from app.clients import llm
+from app.core.config import Settings
 from app.clients.llm import (
     ChatConfigurationError,
     chat_completions_url,
@@ -332,3 +333,47 @@ def test_chat_provider_error_carries_status_code_and_detail() -> None:
             asyncio.run(_collect_async_deltas(tools=[{"type": "function", "function": {"name": "x"}}]))
     assert excinfo.value.status_code == 400
     assert "tools" in excinfo.value.detail
+
+
+def test_stream_chat_completion_yields_finish_reason_length() -> None:
+    chunks = _sse_payloads([
+        {"choices": [{"delta": {"content": "前半句"}}]},
+        {"choices": [{"delta": {}, "finish_reason": "length"}]},
+        {"choices": [{"delta": {"content": ""}, "finish_reason": None}]},
+    ])
+    transport = llm.httpx2.MockTransport(
+        lambda request: llm.httpx2.Response(
+            200, headers={"content-type": "text/event-stream"}, content="".join(chunks).encode()
+        )
+    )
+    with _mock_async_client_factory(transport):
+        out = asyncio.run(_collect_async_deltas())
+    assert "".join(d.content for d in out) == "前半句"
+    assert [d.finish_reason for d in out if d.finish_reason] == ["length"]
+
+
+def test_stream_chat_completion_json_fallback_carries_finish_reason_even_without_content() -> None:
+    transport = llm.httpx2.MockTransport(
+        lambda request: llm.httpx2.Response(
+            200,
+            headers={"content-type": "application/json"},
+            json={"choices": [{"message": {"role": "assistant", "content": None}, "finish_reason": "length"}]},
+        )
+    )
+    with _mock_async_client_factory(transport):
+        out = asyncio.run(_collect_async_deltas())
+    assert [d.finish_reason for d in out] == ["length"]
+
+
+def test_default_llm_max_tokens_allows_long_reviews_and_continuations_config() -> None:
+    s = Settings(
+        _env_file=None,
+        APP_SECRET_KEY="x" * 40,
+        POSTGRES_PASSWORD="pw",
+        ELASTICSEARCH_PASSWORD="pw",
+        MINIO_ACCESS_KEY="minio",
+        MINIO_SECRET_KEY="minio-secret",
+        EMBEDDING_API_KEY="emb",
+    )
+    assert s.llm_max_tokens == 8192
+    assert s.llm_max_continuations == 3
