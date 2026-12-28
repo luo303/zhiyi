@@ -1,13 +1,14 @@
 import { Sculpture, useEntrance } from '../Motion'
 import { lazy, Suspense, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowUp, ArrowLeft, BookOpen, FileText, Layers, ListOrdered, MessageCircle, Plus, Sparkles, Square, Table2, ListChecks } from 'lucide-react'
+import { ArrowUp, ArrowLeft, BookOpen, FileText, MessageCircle, Plus, Square } from 'lucide-react'
 import { createConversation, errorMessage, getConversation, getConversations, getCourse, getModelSettings } from '../api'
 import type { Citation, Conversation, Course, Message, Mode } from '../types'
 import { getLiveConversationIds, getLiveTurn, subscribeLive } from '../chat/live.ts'
 import { runCourseTurn, stopCourseTurn } from '../chat/run-stream.ts'
 import { mergeHistoryWithLive } from '../chat/turn.ts'
 import { resolveConversationView } from '../chat/conversation-view.ts'
+import { formats, LearningModes } from './LearningModes'
 import Documents from './Documents'
 import ReasoningPanel from './Reasoning'
 import MessageViewport from './MessageViewport'
@@ -16,11 +17,6 @@ import { CitationCard } from './CitationCard'
 const Answer = lazy(() => import('./Answer'))
 const Deck = lazy(() => import('./Study').then(m => ({ default: m.Deck })))
 const Review = lazy(() => import('./Study').then(m => ({ default: m.Review })))
-
-const modes = [
-  ['auto', '自动', Sparkles], ['compare', '对比', Table2], ['steps', '步骤', ListOrdered],
-  ['cards', '复习卡', Layers], ['quiz', '小测', ListChecks],
-] as const
 
 type CitationPopover = {
   messageKey: number | string
@@ -275,6 +271,16 @@ function Workspace({ courseId }: { courseId: number }) {
             <div className="welcome">
               <Sculpture variant={courseId % 4} small /><h1>{course.title}</h1>
               {course.description && <p>{course.description}</p>}
+              {configured && !input && <div className="learn-start">
+                {(['map', 'pitfalls', 'quiz'] as const).map(key => {
+                  const { name, icon: Icon, hint } = formats[key]
+                  return <button type="button" key={key} onClick={() => {
+                    setMode(key)
+                    setInput(hint)
+                    composer.current?.focus()
+                  }}><Icon /><strong>{name}</strong><span>{hint}</span></button>
+                })}
+              </div>}
             </div>
           ) : conversationView === 'loading' ? (
             <div className="loading chat-history-loading" role="status">正在加载会话记录…</div>
@@ -293,7 +299,7 @@ function Workspace({ courseId }: { courseId: number }) {
           {!configured ? <Link className="btn btn-primary" to="/settings">配置对话模型</Link> :
             <div className="composer">
               <textarea rows={2} ref={composer} aria-label="课程问题" maxLength={4000} disabled={loading}
-                placeholder={streaming ? '正在回答，可切换会话或点击停止…' : mode === 'auto' ? '问一个课程问题…' : '输入学习主题…'}
+                placeholder={streaming ? '正在回答，可切换会话或点击停止…' : formats[mode].hint}
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={e => {
@@ -303,8 +309,8 @@ function Workspace({ courseId }: { courseId: number }) {
                   }
                 }} />
               <div className="tools">
-                {modes.map(([key, name, Icon]) => <button type="button" key={key} aria-pressed={mode === key} disabled={streaming}
-                  onClick={() => { setMode(key); composer.current?.focus() }}><Icon />{name}</button>)}
+                <LearningModes mode={mode} disabled={streaming}
+                  choose={key => { setMode(key); composer.current?.focus() }} />
                 {streaming ? <button type="button" className="send stop" aria-label="停止生成" title="停止生成" onClick={() => { if (active !== undefined) stopCourseTurn(active) }}><Square size={16} /></button> :
                   <button type="button" className="send" aria-label="发送" disabled={loading || !input.trim()} onClick={() => void send()}><ArrowUp /></button>}
               </div>

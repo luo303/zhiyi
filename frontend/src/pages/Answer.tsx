@@ -4,6 +4,8 @@ import type { Citation, Mode } from '../types'
 import Markdown from 'react-markdown'
 import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import LearningView from './LearningView'
+import { learningTable } from '../chat/learning.ts'
 import { createTextThrottle } from '../chat/throttle.ts'
 import { studyPreview } from '../chat/study-preview.ts'
 import { useTypewriter } from '../chat/useTypewriter.ts'
@@ -13,6 +15,7 @@ import { useTypewriter } from '../chat/useTypewriter.ts'
  * each render. A fresh function per render would be treated by React as a new
  * component type, unmounting every <p>/<li>/<table> and resetting interaction state.
  */
+const AnswerText = createContext('')
 const CitationsContext = createContext<Citation[]>([])
 
 type CitationActions = {
@@ -62,9 +65,16 @@ function Steps({ children }: { children?: ReactNode }) {
   </div>
 }
 
-function Comparison({ children }: { children?: ReactNode }) {
+const Comparison: NonNullable<Components['table']> = ({ children, node }) => {
+  const content = useContext(AnswerText)
+  const citations = useContext(CitationsContext)
+  const start = node?.position?.start.offset
+  const end = node?.position?.end.offset
+  const view = useMemo(() => citations.length && start != null && end != null
+    ? learningTable(content.slice(start, end), new Set(citations.map(c => c.index)))
+    : null, [content, citations, start, end])
   const [column, setColumn] = useState(-1)
-  return <div className="comparison"><table onClick={event => {
+  const table = <div className="comparison"><table onClick={event => {
     const cell = (event.target as HTMLElement).closest('td,th') as HTMLTableCellElement | null
     if (cell) setColumn(cell.cellIndex === column ? -1 : cell.cellIndex)
   }}>
@@ -72,6 +82,8 @@ function Comparison({ children }: { children?: ReactNode }) {
       <col className={i === column ? 'highlight' : ''} key={i} />)}</colgroup>
     {children}
   </table></div>
+  return view ? <LearningView {...view} original={table}
+    cite={mark => <ReferenceInline>{mark}</ReferenceInline>} /> : table
 }
 
 const MD_COMPONENTS: Components = {
@@ -95,15 +107,18 @@ const MD_COMPONENTS: Components = {
 
 const REMARK_PLUGINS = [remarkGfm]
 
-const MemoizedMarkdown = memo(function MemoizedMarkdown({ content, citations }: { content: string; citations: Citation[] }) {
+const MemoizedMarkdown = memo(function MemoizedMarkdown({ content, citations, streaming }: { content: string; citations: Citation[]; streaming?: boolean }) {
   return <CitationsContext.Provider value={citations}>
-    <Markdown skipHtml remarkPlugins={REMARK_PLUGINS} components={MD_COMPONENTS}>{content}</Markdown>
+    <AnswerText.Provider value={streaming ? '' : content}>
+      <Markdown skipHtml remarkPlugins={REMARK_PLUGINS} components={MD_COMPONENTS}>{content}</Markdown>
+    </AnswerText.Provider>
   </CitationsContext.Provider>
 })
 
-export function MarkdownBody({ content, citations, activeCitation = null, onSelectCitation }: {
+export function MarkdownBody({ content, citations, streaming, activeCitation = null, onSelectCitation }: {
   content: string
   citations: Citation[]
+  streaming?: boolean
   activeCitation?: number | null
   onSelectCitation?: (index: number, anchor: HTMLButtonElement) => void
 }) {
@@ -113,7 +128,7 @@ export function MarkdownBody({ content, citations, activeCitation = null, onSele
   )
   // MemoizedMarkdown skips AST re-parsing; CitationActionsContext still updates buttons.
   return <CitationActionsContext.Provider value={actions}>
-    <MemoizedMarkdown content={content} citations={citations} />
+    <MemoizedMarkdown streaming={streaming} content={content} citations={citations} />
   </CitationActionsContext.Provider>
 }
 
@@ -140,7 +155,7 @@ function StreamingMarkdown({ content, citations, active, activeCitation, onSelec
   useEffect(() => () => throttle.cancel(), [throttle])
 
   return <div className={active ? 'answer streaming-body' : 'answer'}>
-    <MarkdownBody content={active ? value : content} citations={citations} activeCitation={activeCitation} onSelectCitation={onSelectCitation} />
+    <MarkdownBody streaming={active} content={active ? value : content} citations={citations} activeCitation={activeCitation} onSelectCitation={onSelectCitation} />
     {active && <span className="stream-caret" aria-hidden="true" />}
   </div>
 }
