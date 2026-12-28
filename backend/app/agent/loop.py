@@ -38,7 +38,7 @@ from app.agent.tools import (
 )
 from app.clients.llm import ChatDelta, ChatProviderError
 from app.core.config import Settings
-from app.study import FORMAT_RULES
+from app.agent.learning import learning_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -46,14 +46,6 @@ HISTORY_MESSAGE_CHARS = 4000
 CITATION_MARK_RE = re.compile(r"[\[【]\d{1,3}[\]】]")
 
 StreamFn = Callable[..., AsyncIterator[ChatDelta]]
-
-MODE_LABELS = {
-    "cards": "复习卡",
-    "quiz": "小测",
-    "steps": "分步讲解",
-    "compare": "比较表格",
-}
-
 
 @dataclass(frozen=True)
 class AgentEvent:
@@ -183,14 +175,8 @@ def _build_system_prompt(
         + tool_strategy
         + text_protocol_rules
         + f"\n\n【当前课程资料概览】\n{overview}\n\n"
-        + FORMAT_RULES
+        + learning_prompt(mode)
     )
-    if mode != "auto" and mode in MODE_LABELS:
-        prompt += f"\n\n用户本轮指定格式：{MODE_LABELS[mode]}"
-        if mode in ("cards", "quiz"):
-            prompt += (
-                "。请务必遵守上方表格格式：全文只输出一张 Markdown 表格，来源列只填该题对应的单个真实引用编号（如 [12]）。"
-            )
     if memory_context:
         prompt += "\n\n" + memory_context
     return prompt

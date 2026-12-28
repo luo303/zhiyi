@@ -6,7 +6,7 @@
 
 当前已实现：注册登录、课程、文档上传（MinIO）、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PG 切片事实 + ES 混合索引（`msearch` 单次往返 BM25 + kNN + RRF）、每课程多会话、`CourseAgent` 多工具循环（5 个课程工具：资料列表、文档大纲、连续阅读、混合检索、精确关键词查找；原生 `tools` 优先并在明确 400 不支持时降级 `<tool_call>` 文本协议；工具轨迹 `tool` 事件与 `tool_trace` 落库展示）、BYOK 对话模型、SSE 流式思考与正文（`reasoning` / `token`）、思考面板与工具查阅步骤展示、停止立即断开上游并保存部分回答（`stopped`）、按会话隔离的 live store（切会话不断流、多会话并发）、全局引用编号池与后端引用映射、跨会话长期记忆（自动提炼、候选确认、版本/证据、画像与相关记忆注入、记忆管理页）和 React 前端；并建立了课程资料检索黄金集与隔离评测脚本：v1 40 题基线保留，v2 扩到 120 题（含不可回答题），见 `eval/README.md`。
 
-已支持课程智能回答（Markdown 对比表、步骤、复习卡与小测）、按课程复习和文档版本切换与整组删除。详见 `docs/chat-agent.md`、`docs/chat-streaming.md`、`docs/study.md`、`docs/document-versions.md`。
+已支持课程智能回答（Markdown 对比表、步骤、知识地图、术语速查、时间线、易错辨析、自查清单、数值对比、复习卡与小测）、按课程复习和文档版本切换与整组删除。详见 `docs/chat-agent.md`、`docs/chat-streaming.md`、`docs/study.md`、`docs/document-versions.md`。
 
 暂不包含：OCR、持久化后台任务；长期记忆当前不支持按会话关闭、置顶/到期、ES 记忆索引和持久化提炼队列。
 
@@ -64,7 +64,7 @@ backend/app/main.py      # FastAPI 入口与路由装配
 backend/app/api/         # HTTP 路由
 backend/app/core/        # 配置、安全、依赖、归属校验
 backend/app/clients/     # Embedding、LLM、Elasticsearch、MinIO
-backend/app/agent/       # CourseAgent 循环、Toolbox 与 5 个课程工具、流式 tool_calls/标签解析
+backend/app/agent/       # 学习视图提示词、CourseAgent 循环、Toolbox 与 5 个课程工具、流式 tool_calls/标签解析
 backend/app/db/          # 原生 SQL 连接与迁移执行器
 backend/app/ingest/      # 解析、切分、入库流水线
 backend/app/study.py     # 练习表格校验、来源绑定与题目读取

@@ -5,7 +5,6 @@ import re
 import threading
 import time
 from collections.abc import AsyncIterator
-from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -13,6 +12,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from app.agent.learning import LearningMode
 from app.agent.loop import AgentEvent, CourseAgent
 from app.clients.llm import (
     ChatConfigurationError,
@@ -44,7 +44,7 @@ class ConversationCreate(BaseModel):
 
 
 class MessageCreate(BaseModel):
-    mode: Literal["auto", "cards", "quiz", "steps", "compare"] = "auto"
+    mode: LearningMode = "auto"
     content: str = Field(min_length=1, max_length=4000)
 
 

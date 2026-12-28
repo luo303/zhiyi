@@ -334,7 +334,8 @@ def test_quiz_mode_instructions_and_memory_context_present():
     events, complete, _ = asyncio.run(_run_agent(agent, s, mode="quiz", memory_context="用户的稳定画像：喜欢先给结论"))
     sys_prompt = captured["messages"][0]["content"]
     assert "用户本轮指定格式：小测" in sys_prompt
-    assert "复习卡格式" in sys_prompt
+    assert "小测格式" in sys_prompt
+    assert "复习卡格式" not in sys_prompt
     assert "用户的稳定画像：喜欢先给结论" in sys_prompt
     assert "课件" in sys_prompt or "资料概览" in sys_prompt
     assert "01概述.pptx" in sys_prompt

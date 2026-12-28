@@ -172,4 +172,4 @@ export type StudyItem = {
   source: Citation
 }
 
-export type Mode = 'auto' | 'cards' | 'quiz' | 'compare' | 'steps'
+export type Mode = 'auto' | 'cards' | 'quiz' | 'compare' | 'steps' | 'map' | 'glossary' | 'timeline' | 'pitfalls' | 'checklist' | 'chart'
