@@ -504,3 +504,164 @@ def test_card_scope_follows_current_version(client, fake_models, monkeypatch):
     restored = client.get(deck, headers=owner).json()
     assert len(restored) == 1 and restored[0]["mastered"] is False
     assert ask()["source"]["document_version"] == 1
+
+def test_visual_evidence_versions_and_access(client, fake_models, monkeypatch):
+    import io
+    from pathlib import Path
+    from pptx import Presentation
+
+    from app.clients import vision
+    from app.agent.tools import EvidenceRegistry, ToolContext, build_default_toolbox
+    from app.core.config import get_settings
+    from app.db.connection import connect
+
+    owner, other = _register(client, "reader"), _register(client, "stranger")
+    course = _create_course(client, owner)["id"]
+    settings = "/api/v1/model-settings/vision"
+    config = {"base_url": "https://example.com/v1", "model": "test-vlm", "api_key": SECRET_KEY}
+    saved = client.put(settings, headers=owner, json=config)
+    assert saved.status_code == 200 and SECRET_KEY not in saved.text
+    assert not client.get(settings, headers=other).json()["configured"]
+    assert client.put(settings, headers=owner, json=dict(config, base_url="https://other.test",
+                                                       api_key=None)).status_code == 422
+    assert SECRET_KEY not in client.put(settings, headers=owner, json=dict(config, default_mode="bad")).text
+    # Transcribed from the embedded image on slide 57, with no network model calls.
+    original = Presentation(next((Path(__file__).resolve().parents[2] / "courseware").rglob("07*.pptx")))
+    blob = next(s.image.blob for s in original.slides[56].shapes if s.shape_type == 13)
+    deck, buf = Presentation(), io.BytesIO()
+    deck.slides.add_slide(deck.slide_layouts[6]).shapes.add_picture(io.BytesIO(blob), 0, 0)
+    deck.save(buf)
+    calls = []
+
+    def read(config, png, context):
+        assert png.startswith(b"\x89PNG") and not context
+        calls.append(png)
+        return vision.Extraction(type="table", title="定义—使用",
+                                 headers=["测试条件", "变量", "定义-使用对", "子路径", "测试覆盖项"],
+                                 rows=[["TCOND10", "max", "5→8", "0,1,2,4,5,6,8", "TCOVER12"]])
+
+    monkeypatch.setattr(vision, "recognize", read)
+    url = f"/api/v1/courses/{course}/documents"
+    response = client.post(url, headers=owner, files={"file": ("chart.pptx", buf.getvalue())})
+    assert response.status_code == 202, response.text
+    doc, = client.get(url, headers=owner).json()
+    assert doc["status"] == "ready" and doc["vision_status"] == "complete", doc
+    ctx = ToolContext(course, get_settings(), {doc["id"]: 1}, EvidenceRegistry())
+    tools = build_default_toolbox()
+    for name, args in [("search_keyword", {"keyword": "TCOVER12"}),
+                       ("search_hybrid", {"query": "TCOVER12"}),
+                       ("read_document", {"document_id": doc["id"]})]:
+        output = tools.execute(name, args, ctx).content
+        assert "TCOVER12" in output and "图片识别" in output and "[1]" in output
+    item, = ctx.registry.contexts
+    base = f"/api/v1/documents/{doc['id']}"
+    image = base + f"/visuals/{item['visual_id']}"
+    assert client.get(image, headers=owner).content == calls[0]
+    assert client.get(image, headers=other).status_code == 404
+    assert client.post(base + "/reparse", headers=other).status_code == 404
+    _configure_model(client, owner)
+    conv = _create_conversation(client, owner, course)
+    chat_url = f"/api/v1/conversations/{conv['id']}"
+    reply = client.post(chat_url + "/messages", headers=owner, json={"content": "TCOVER12?"})
+    citation = next(data["citations"][0] for name, data in _sse_events(reply.text) if name == "citations")
+    assert citation["visual_id"] == item["visual_id"] and "TCOND10" in citation["snippet"]
+    assert client.post(base + "/reparse", headers=owner).status_code == 202
+    new, old = client.get(url, headers=owner).json()
+    assert new["is_current"] and not old["is_current"] and new["vision_stats"]["reused"] == 1
+    assert len(calls) == 1
+    assert client.get(image, headers=owner).status_code == 200
+    assert client.get(f"/api/v1/documents/{new['id']}/visuals/{item['visual_id']}", headers=owner).status_code == 404
+    with connect() as conn:
+        assert conn.execute("SELECT count(*) AS n FROM document_visuals WHERE document_id=ANY(%s)",
+                            ([new["id"], old["id"]],)).fetchone()["n"] == 2
+    assert client.delete(base, headers=owner).status_code == 204
+    assert client.get(image, headers=owner).status_code == 404
+    assert client.get(chat_url, headers=owner).json()["messages"][-1]["citations"] == [citation]
+
+
+def test_visual_budget_and_partial_version(client, fake_models, monkeypatch):
+    import io
+    from docx import Document
+    from PIL import Image
+    from app.clients import vision
+    from app.core.config import get_settings
+
+    owner = _register(client, "partial")
+    course = _create_course(client, owner)["id"]
+    _configure_model(client, owner)
+    settings = "/api/v1/model-settings/vision"
+    saved = client.put(settings, headers=owner, json={"reuse_chat": True})
+    assert saved.status_code == 200 and saved.json()["model"] == "fake-chat" and SECRET_KEY not in saved.text
+    monkeypatch.setattr(get_settings(), "vision_max_calls_per_document", 1)
+    monkeypatch.setattr(vision, "recognize", lambda *_: vision.Extraction(type="text", text="可读内容"))
+    doc = Document()
+    doc.add_paragraph("原文")
+    for color in ("red", "blue"):
+        data = io.BytesIO()
+        Image.new("RGB", (100, 100), color).save(data, "PNG")
+        doc.add_picture(data)
+    buf = io.BytesIO()
+    doc.save(buf)
+    url = f"/api/v1/courses/{course}/documents"
+    first = client.post(url + "?vision_mode=basic", headers=owner, files={"file": ("notes.docx", buf.getvalue())})
+    base = f"/api/v1/documents/{first.json()['id']}"
+    assert client.post(base + "/reparse", headers=owner).status_code == 202
+    new, old = client.get(url, headers=owner).json()
+    assert new["vision_status"] == "partial" and old["is_current"] and not new["is_current"]
+    assert new["vision_stats"]["calls"] == 1 and new["vision_stats"]["failed"] == 1
+    assert client.post(base + "/reparse", headers=owner).status_code == 202
+    third = client.get(url, headers=owner).json()[0]
+    assert third["is_current"] and third["vision_stats"]["reused"] == 1
+    assert client.delete(settings, headers=owner).status_code == 204
+    assert client.post(base + "/reparse?vision_mode=smart", headers=owner).status_code == 409
+
+def test_interrupted_ingestion_retry_rejects_live_worker(client, fake_models):
+    from app.db.connection import connect
+
+    owner = _register(client, "interrupted")
+    course = _create_course(client, owner)["id"]
+    doc = _upload_markdown(client, owner, course).json()["id"]
+    path = f"/api/v1/documents/{doc}/retry"
+    with connect() as conn:
+        conn.execute("""UPDATE documents SET is_current=false, status='processing',
+                        updated_at=now()-interval '5 minutes' WHERE id=%s""", (doc,))
+    with connect(autocommit=True) as guard:
+        guard.execute("SELECT pg_advisory_lock(%s::bigint)", (-doc,))
+        assert client.post(path, headers=owner).status_code == 409
+    assert client.post(path, headers=owner).status_code == 202
+    assert client.get(f"/api/v1/courses/{course}/documents", headers=owner).json()[0]["is_current"]
+
+
+def test_bad_vision_key_stops_calls_preserves_text(client, fake_models, monkeypatch):
+    import io
+    from docx import Document
+    from PIL import Image
+    from app.clients import vision
+    from app.core.config import get_settings
+
+    owner = _register(client, "badvlm")
+    course = _create_course(client, owner)["id"]
+    _configure_model(client, owner)
+    client.put("/api/v1/model-settings/vision", headers=owner, json={"reuse_chat": True})
+    monkeypatch.setattr(get_settings(), "vision_max_concurrency", 1)
+    calls = []
+
+    def rejected(*args):
+        calls.append(1)
+        raise vision.VisionError("视觉接口返回 HTTP 401", fatal=True)
+
+    monkeypatch.setattr(vision, "recognize", rejected)
+    doc = Document()
+    doc.add_paragraph("保留原文")
+    for color in ("white", "green", "orange"):
+        data = io.BytesIO()
+        Image.new("RGB", (100, 100), color).save(data, "PNG")
+        doc.add_picture(data)
+    buf = io.BytesIO()
+    doc.save(buf)
+    url = f"/api/v1/courses/{course}/documents"
+    assert client.post(url, headers=owner, files={"file": ("notes.docx", buf.getvalue())}).status_code == 202
+    row, = client.get(url, headers=owner).json()
+    assert row["status"] == "ready" and row["vision_status"] == "partial"
+    assert row["vision_stats"]["failed"] == 3 and len(calls) == 1
+    assert SECRET_KEY not in str(row)

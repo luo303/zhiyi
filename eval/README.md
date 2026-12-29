@@ -40,6 +40,10 @@ PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval_v2.py --run
 PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval_v2.py --run --dataset-id easyv-engineering
 ```
 
+## 视觉样例
+
+[visual_probes_v1.json](visual_probes_v1.json) 单独保留 12 道人工读图样例。按指定页和区域核对 11 道可回答题的全部事实及引用原图，剩下 1 道只在指定表格内不可回答。此集合用于人工验收，不混入 v1/v2 指标。旧版黄金证据仍按文字转写匹配，实际入库采用保留空单元格的表格布局。
+
 ## 版本规则
 
 - 修改检索、切分、Embedding 或索引 mapping 后，如要重跑评测，应使用新版本文件名/报告，保留旧记录；不要覆盖既有 golden 集与结果。

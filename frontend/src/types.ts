@@ -17,6 +17,16 @@ export type Course = {
   updated_at: string
 }
 
+export type VisionMode = 'basic' | 'smart' | 'full'
+export type VisionSettings = ModelSettings & { enabled: boolean; default_mode: VisionMode }
+export type VisionInput = {
+  base_url?: string
+  model?: string
+  api_key?: string
+  default_mode: VisionMode
+  reuse_chat: boolean
+}
+
 export type DocumentItem = {
   id: number
   course_id: number
@@ -30,6 +40,9 @@ export type DocumentItem = {
   status: "processing" | "ready" | "failed"
   error: string | null
   chunk_count: number
+  vision_mode: VisionMode
+  vision_status: 'off' | 'running' | 'complete' | 'partial' | 'failed'
+  vision_stats: { calls?: number; recognized?: number; reused?: number; failed?: number; issues?: string[]; warning?: string }
   created_at: string
   updated_at: string
 }
@@ -52,6 +65,9 @@ export type Citation = {
   page: number | null
   slide: number | null
   snippet: string
+  visual_id?: number | null
+  kind?: string
+  source_span?: string | null
 }
 
 export type MessageStatus = "completed" | "stopped" | "failed"

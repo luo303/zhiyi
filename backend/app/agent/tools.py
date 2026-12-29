@@ -61,6 +61,9 @@ class EvidenceRegistry:
                 "content": chunk.get("content") or "",
                 "document_version": document_version,
                 "seq": chunk.get("seq"),
+                "kind": chunk.get("kind", "text"),
+                "visual_id": chunk.get("visual_id"),
+                "source_span": chunk.get("source_span"),
             }
         )
         return index, True
@@ -222,6 +225,13 @@ def _format_chunks(chunks: list[dict[str, Any]], ctx: ToolContext) -> str:
             f"《{chunk['document_title']}》{chunk['locator']}{seq_text}（证据编号池已满，未分配引用编号，请勿引用本条）"
         )
         tag = "" if is_new else "（同前次已读）"
+        kind = chunk.get("kind")
+        if kind in ("visual", "visual_uncertain"):
+            tag += f"【图片识别 · {chunk.get('source_span') or ''}】"
+            if kind == "visual_uncertain":
+                tag += "【部分信息未确认，仅供核对，禁止据此确答或出题】"
+        elif kind == "table":
+            tag += "【原生表格】"
         blocks.append(f"{header}{tag}\n{chunk['content']}")
         if not index:
             overflow += 1
@@ -239,7 +249,7 @@ def _list_documents(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     with connect() as conn:
         rows = conn.execute(
             """
-            SELECT id, filename, version, chunk_count
+            SELECT id, filename, version, chunk_count, vision_status
             FROM documents
             WHERE course_id = %s AND id = ANY(%s) AND is_current AND status = 'ready' AND NOT deleting
               AND (%s = '' OR position(lower(%s) in lower(filename)) > 0)
@@ -272,7 +282,7 @@ def _list_documents(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         hint = "；".join(p for p in previews[row["id"]] if p)[:100]
         lines.append(
             f"- document_id={row['id']} 《{row['filename']}》（版本 v{row['version']}，{row['chunk_count']} 个切片）\n"
-            f"  开头内容预览：{hint}"
+            f"  视觉解析：{row['vision_status']}。开头内容预览：{hint}"
         )
     return ToolResult(
         content="\n".join(lines),
@@ -292,16 +302,18 @@ def _get_document_outline(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     limit = _clamp(args.get("limit"), 80, 1, MAX_OUTLINE_LIMIT)
     with connect() as conn:
         doc = conn.execute(
-            "SELECT filename FROM documents WHERE id=%s AND course_id=%s",
+            "SELECT filename FROM documents WHERE id=%s AND course_id=%s AND is_current AND status='ready' AND NOT deleting",
             (doc_id, ctx.course_id),
         ).fetchone()
+        if not doc:
+            return ToolResult(content="文档已切换或删除", detail="文档不可用")
         total_row = conn.execute(
             "SELECT count(*) AS n FROM chunks WHERE document_id=%s AND course_id=%s",
             (doc_id, ctx.course_id),
         ).fetchone()
         rows = conn.execute(
             """
-            SELECT seq, locator, left(content, 60) AS preview
+            SELECT seq, locator, kind, left(content, 60) AS preview
             FROM chunks
             WHERE document_id=%s AND course_id=%s
             ORDER BY seq
@@ -316,7 +328,7 @@ def _get_document_outline(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     ]
     for row in rows:
         preview = " ".join(str(row["preview"]).split())
-        lines.append(f"seq={row['seq']} | {row['locator']} | {preview}")
+        lines.append(f"seq={row['seq']} | {row['locator']} | {row['kind']} | {preview}")
     next_offset = offset + len(rows)
     has_more = next_offset < total
     lines.append(
@@ -342,7 +354,7 @@ def _read_document(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         rows = conn.execute(
             """
             SELECT c.id AS chunk_id, c.document_id, d.filename AS document_title,
-                   c.seq, c.locator, c.page, c.slide, c.content
+                   c.seq, c.locator, c.page, c.slide, c.content, c.kind, c.visual_id, c.source_span
             FROM chunks c
             JOIN documents d ON d.id = c.document_id
             WHERE c.document_id=%s AND c.course_id=%s AND c.seq >= %s
@@ -412,17 +424,20 @@ def _search_hybrid(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         candidate_k=ctx.settings.retrieval_candidate_k,
         top_k=top_k,
     )
-    # Enrich with seq from PG so adjacent reads remain easy and deterministic.
+    # ES ranks IDs. Read evidence and media binding from the current PG version only.
     if hits:
         chunk_ids = [int(h["chunk_id"]) for h in hits]
         with connect() as conn:
-            seq_rows = conn.execute(
-                "SELECT id, seq FROM chunks WHERE course_id=%s AND id = ANY(%s)",
-                (ctx.course_id, chunk_ids),
+            rows = conn.execute(
+                """SELECT c.id AS chunk_id, c.document_id, d.filename AS document_title,
+                          c.seq, c.locator, c.page, c.slide, c.content, c.kind, c.visual_id, c.source_span
+                   FROM chunks c JOIN documents d ON d.id=c.document_id AND d.course_id=c.course_id
+                   WHERE c.course_id=%s AND c.id=ANY(%s) AND d.id=ANY(%s)
+                     AND d.is_current AND d.status='ready' AND NOT d.deleting""",
+                (ctx.course_id, chunk_ids, doc_ids),
             ).fetchall()
-        seq_map = {int(r["id"]): int(r["seq"]) for r in seq_rows}
-        for h in hits:
-            h["seq"] = seq_map.get(int(h["chunk_id"]))
+        by_id = {r["chunk_id"]: r for r in rows}
+        hits = [by_id[cid] for cid in chunk_ids if cid in by_id]
     if not hits:
         text = (
             f"混合检索「{query}」未召回任何切片。建议：1) 换成更短的核心术语重试；"
@@ -452,7 +467,7 @@ def _search_keyword(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         rows = conn.execute(
             """
             SELECT c.id AS chunk_id, c.document_id, d.filename AS document_title,
-                   c.seq, c.locator, c.page, c.slide, c.content
+                   c.seq, c.locator, c.page, c.slide, c.content, c.kind, c.visual_id, c.source_span
             FROM chunks c
             JOIN documents d ON d.id = c.document_id
             WHERE c.course_id = %s AND c.document_id = ANY(%s)

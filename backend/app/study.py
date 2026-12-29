@@ -22,6 +22,8 @@ def parse_study(answer: str, citations: list[dict]) -> list[dict]:
         match = re.fullmatch(r"[\[【](\d{1,3})[\]】]", row[-1])
         if not match or not (source := sources.get(int(match[1]))):
             return []
+        if source.get("kind") == "visual_uncertain":
+            return []
         options, correct = [], None
         if header == QUIZ:
             options = row[1:4]

@@ -1,5 +1,8 @@
 import type {
   AuthResponse,
+  VisionSettings,
+  VisionInput,
+  VisionMode,
   StudyItem,
   Mode,
   Citation,
@@ -151,6 +154,25 @@ export function clearModelSettings(): Promise<void> {
   return apiFetch('/model-settings', { method: 'DELETE' })
 }
 
+export const getVisionSettings = () => apiFetch<VisionSettings>('/model-settings/vision')
+export const saveVisionSettings = (input: VisionInput) => apiFetch<VisionSettings>('/model-settings/vision',
+  { method: 'PUT', body: JSON.stringify(input) })
+export const testVisionSettings = (input: VisionInput) => apiFetch('/model-settings/vision/test',
+  { method: 'POST', body: JSON.stringify(input) })
+export const clearVisionSettings = () => apiFetch<void>('/model-settings/vision', { method: 'DELETE' })
+
+export async function fetchVisual(docId: number, id: number, signal: AbortSignal) {
+  const token = getToken()
+  const response = await fetchOrThrow(`${API_BASE}/documents/${docId}/visuals/${id}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {}, signal,
+  })
+  if (!response.ok) {
+    handleUnauthorized(response, token)
+    throw await readApiError(response)
+  }
+  return response.blob()
+}
+
 export function getCourses(): Promise<Course[]> {
   return apiFetch('/courses')
 }
@@ -170,13 +192,20 @@ export function getDocuments(courseId: number): Promise<DocumentItem[]> {
   return apiFetch(`/courses/${courseId}/documents`)
 }
 
-export function uploadDocument(courseId: number, file: File, previousId?: number): Promise<DocumentItem> {
+export function uploadDocument(courseId: number, file: File, previousId?: number, mode?: VisionMode): Promise<DocumentItem> {
   const form = new FormData()
   form.append('file', file)
-  return apiFetch(`/courses/${courseId}/documents${previousId ? `?previous_id=${previousId}` : ''}`, {
+  const params = new URLSearchParams()
+  if (previousId) params.set('previous_id', String(previousId))
+  if (mode) params.set('vision_mode', mode)
+  return apiFetch(`/courses/${courseId}/documents?${params}`, {
     method: 'POST',
     body: form,
   })
+}
+
+export function reparseDocument(id: number, mode: VisionMode): Promise<DocumentItem> {
+  return apiFetch(`/documents/${id}/reparse?vision_mode=${mode}`, { method: 'POST' })
 }
 
 export function retryDocument(documentId: number): Promise<DocumentItem> {

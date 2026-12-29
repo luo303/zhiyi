@@ -1,4 +1,7 @@
 import logging
+import re
+
+from psycopg.types.json import Jsonb
 
 from app.clients import embedding, search, storage
 from app.clients.embedding import EmbeddingError
@@ -6,6 +9,7 @@ from app.clients.search import SearchError
 from app.clients.storage import StorageError
 from app.db.connection import connect
 from app.ingest.chunking import chunk_sections
+from app.ingest.enrichment import enrich
 from app.ingest.parsers import DocumentParseError, parse_document
 
 logger = logging.getLogger(__name__)
@@ -17,7 +21,7 @@ def _mark_failed(document_id: int, message: str) -> None:
             conn.execute(
                 """
                 UPDATE documents
-                SET status = 'failed', error = %s, chunk_count = 0, updated_at = now()
+                SET status = 'failed', vision_status=CASE WHEN vision_mode='basic' THEN 'off' ELSE 'failed' END, error = %s, chunk_count = 0, updated_at = now()
                 WHERE id = %s
                 """,
                 (message[:1000], document_id),
@@ -47,16 +51,27 @@ def _run(document_id: int) -> None:
     with connect() as conn:
         document = conn.execute(
             """
-            SELECT id, course_id, filename, object_key, series_id
-            FROM documents WHERE id = %s
+            SELECT d.id, d.course_id, d.filename, d.object_key, d.series_id, d.vision_mode,
+                   c.owner_id, v.model, v.base_url, v.api_key_ciphertext
+            FROM documents d JOIN courses c ON c.id=d.course_id
+            LEFT JOIN vision_model_settings v ON v.user_id=c.owner_id
+            WHERE d.id = %s AND d.status='processing' AND NOT d.deleting
             """,
             (document_id,),
         ).fetchone()
     if document is None:
         return
     data = storage.get_document(document["object_key"])
-    sections = parse_document(document["filename"], data)
-    drafts = chunk_sections(sections)
+    visual = document["vision_mode"] != "basic"
+    sections = parse_document(document["filename"], data, visual=visual)
+    if visual:
+        drafts, state, stats = enrich(document, data, sections)
+    else:
+        drafts, state, stats = chunk_sections(sections), "off", {}
+    if document["filename"].lower().endswith((".md", ".markdown")) and any(
+        re.search(r"!\[.*?\]\(|<img\b", s.text, re.I) for s in sections
+    ):
+        stats["warning"] = "Markdown 引用的图片未随文件上传，未读取外部资源"
     if not drafts:
         raise DocumentParseError("文档没有可索引的文本内容")
     vectors = embedding.embed_texts([draft.content for draft in drafts])
@@ -71,8 +86,9 @@ def _run(document_id: int) -> None:
         for seq, (draft, vector) in enumerate(zip(drafts, vectors, strict=True)):
             row = conn.execute(
                 """
-                INSERT INTO chunks (document_id, course_id, seq, content, locator, page, slide)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO chunks (document_id, course_id, seq, content, locator, page, slide,
+                                    kind, visual_id, source_span)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (
@@ -83,6 +99,9 @@ def _run(document_id: int) -> None:
                     draft.locator,
                     draft.page,
                     draft.slide,
+                    draft.kind,
+                    draft.visual_id,
+                    draft.source_span,
                 ),
             ).fetchone()
             stored.append(
@@ -100,27 +119,35 @@ def _run(document_id: int) -> None:
             )
     search.index_chunks(stored)
     with connect() as conn:
+        key = (document["course_id"], document["series_id"])
+        current = conn.execute(
+            "SELECT id FROM documents WHERE course_id=%s AND series_id=%s AND is_current FOR UPDATE",
+            key,
+        ).fetchone()
+        activate = not current or state != "partial"
+        if activate and current:
+            conn.execute("UPDATE documents SET is_current=false WHERE id=%s", (current["id"],))
         conn.execute(
-            "UPDATE documents SET is_current=false WHERE course_id=%s AND series_id=%s AND is_current",
-            (document["course_id"], document["series_id"]),
-        )
-        conn.execute(
-            """
-            UPDATE documents
-            SET is_current = true, status = 'ready', error = NULL, chunk_count = %s, updated_at = now()
-            WHERE id = %s
-            """,
-            (len(stored), document_id),
+            """UPDATE documents SET is_current=%s, status='ready', error=NULL, chunk_count=%s,
+               vision_status=%s, vision_stats=%s, updated_at=now() WHERE id=%s""",
+            (activate, len(stored), state, Jsonb(stats), document_id),
         )
     logger.info("document %s ingested (%s chunks)", document_id, len(stored))
 
 
 def ingest_document(document_id: int) -> None:
     """Parse, chunk, embed and index one document. Never raises into the background task."""
-    try:
-        _run(document_id)
-    except (DocumentParseError, EmbeddingError, StorageError, SearchError) as exc:
-        _fail(document_id, str(exc))
-    except Exception:
-        logger.exception("unexpected ingestion failure for document %s", document_id)
-        _fail(document_id, "文档处理失败，请稍后重试")
+    # Session lock is released even when the worker process dies. Negative IDs
+    # keep these locks separate from the per-user memory extraction locks.
+    with connect(autocommit=True) as lock:
+        acquired = lock.execute("SELECT pg_try_advisory_lock(%s::bigint) AS ok",
+                                (-document_id,)).fetchone()["ok"]
+        if not acquired:
+            return
+        try:
+            _run(document_id)
+        except (DocumentParseError, EmbeddingError, StorageError, SearchError) as exc:
+            _fail(document_id, str(exc))
+        except Exception:
+            logger.exception("unexpected ingestion failure for document %s", document_id)
+            _fail(document_id, "文档处理失败，请稍后重试")

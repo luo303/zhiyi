@@ -417,3 +417,19 @@ button.reference:active { scale:1 }
   *,*::before,*::after { transition:none!important;animation:none!important;scroll-behavior:auto!important }
   button:active:not(:disabled),a:active,.course-card:hover .art { scale:1 }
 }
+
+.model-tabs { margin:0 0 20px }
+.model-tabs button { flex:1;height:36px;font-size:14px }
+.reuse-chat { display:flex;gap:8px;align-items:center;font-size:13px }
+.settings .form .button-row { flex-wrap:wrap }
+.document-mode { display:grid;gap:6px;color:var(--muted);margin:6px 0 }
+.document-mode select { width:100%;font-size:13px;padding:8px }
+.visual-source { display:grid;gap:6px;margin-bottom:10px;white-space:normal }
+.visual-source button { display:block;color:var(--accent);font-size:12px }
+.visual-source button img { display:block;width:100%;max-height:165px;object-fit:contain;background:white;border-radius:6px }
+.visual-source dialog { width:fit-content;max-width:96vw;max-height:96dvh;padding:12px;border:0;background:var(--float);border-radius:12px }
+.visual-source dialog::backdrop { background:#000a }
+.visual-source dialog img { display:block;max-width:90vw;max-height:84dvh;object-fit:contain;background:white }
+.visual-source dialog button { margin:0 0 8px auto }
+.visual-scroll { overflow:auto;max-width:90vw;max-height:84dvh }
+.visual-source dialog img.full-size { max-width:none;max-height:none;min-width:125vw }

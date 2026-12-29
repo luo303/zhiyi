@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, FileText, Hash, MapPin, X } from 'lucide-react'
+import { CitationImage, sourceKind } from './Source'
 import type { Citation } from '../types'
 import { computeCitationPlacement } from '../chat/citation-placement.ts'
 import type { CitationPlacement } from '../chat/citation-placement.ts'
@@ -54,6 +55,7 @@ export function CitationCard({ citations, activeIndex, onClose, onSelect, anchor
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => updatePlacement())
+    if (cardRef.current) ro.observe(cardRef.current)
     if (anchorRef.current?.parentElement) ro.observe(anchorRef.current.parentElement)
     return () => ro.disconnect()
   }, [anchorRef, updatePlacement])
@@ -67,6 +69,7 @@ export function CitationCard({ citations, activeIndex, onClose, onSelect, anchor
       onClose()
     }
     const onKeyDown = (event: KeyboardEvent) => {
+      if (cardRef.current?.querySelector('dialog[open]')) return
       if (event.key === 'Escape') {
         event.preventDefault()
         onClose()
@@ -129,12 +132,13 @@ export function CitationCard({ citations, activeIndex, onClose, onSelect, anchor
       </div>
 
       <div className="citation-card-quote">
+        {source.visual_id && <CitationImage key={source.visual_id} source={source}/>}
         <div className="citation-card-quote-inner">{source.snippet}</div>
       </div>
 
       <footer className="citation-card-foot">
         <span className="citation-card-count">
-          原文片段 · {source.snippet.length} 字{citations.length > 1 ? ` · 引用 ${position + 1}/${citations.length}` : ''}
+          {sourceKind(source)} · {source.snippet.length} 字{citations.length > 1 ? ` · 引用 ${position + 1}/${citations.length}` : ''}
         </span>
         {prevSource && nextSource ? (
           <div className="citation-card-nav">
