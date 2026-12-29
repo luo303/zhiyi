@@ -3,8 +3,9 @@ import mimetypes
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Response, UploadFile
 
+from app.clients.vision import Mode
 from app.clients import search, storage
 from app.clients.storage import StorageError
 from app.core.access import get_owned_course, get_owned_document
@@ -20,11 +21,11 @@ router = APIRouter(prefix="/api/v1", tags=["documents"])
 
 DOCUMENT_COLUMNS = """
     id, course_id, filename, content_type, size_bytes, status, error,
-    chunk_count, series_id, version, is_current, deleting, created_at, updated_at
+    vision_mode, vision_status, vision_stats, chunk_count, series_id, version, is_current, deleting, created_at, updated_at
 """
 
 
-def _lock_series(conn, user_id: int, document_id: int, course_id: int | None = None, *, deleting=False):
+def _lock_series(conn, user_id: int, document_id: int, course_id: int | None = None, *, deleting=False, recover=False):
     doc = get_owned_document(conn, user_id, document_id)
     if course_id is not None and doc["course_id"] != course_id:
         raise HTTPException(404, "文档不存在")
@@ -37,6 +38,12 @@ def _lock_series(conn, user_id: int, document_id: int, course_id: int | None = N
     ).fetchall()
     if not rows:
         raise HTTPException(404, "文档不存在")
+    for row in rows:
+        if row["status"] == "processing" and row["id"] == document_id and recover:
+            acquired = conn.execute("SELECT pg_try_advisory_xact_lock(%s::bigint) AS ok",
+                                    (-document_id,)).fetchone()["ok"]
+            if acquired:
+                row["status"] = "interrupted"
     if any(row["status"] == "processing" for row in rows):
         raise HTTPException(409, "请等待文档处理完成")
     if rows[0]["deleting"] and not deleting:
@@ -51,10 +58,16 @@ def upload_document(
     user: CurrentUser,
     file: UploadFile = File(...),
     previous_id: int | None = None,
+    vision_mode: Mode | None = None,
 ) -> dict:
     settings = get_settings()
     with connect() as conn:
         get_owned_course(conn, user["id"], course_id)
+        model = conn.execute("SELECT default_mode FROM vision_model_settings WHERE user_id=%s",
+                             (user["id"],)).fetchone()
+        mode = vision_mode or (model["default_mode"] if model and settings.vision_enabled else "basic")
+        if mode != "basic" and (not model or not settings.vision_enabled):
+            raise HTTPException(409, "请先配置视觉模型或选择基础解析")
     original_name = (file.filename or "").replace("\\", "/")
     filename = Path(original_name).name
     if not filename:
@@ -86,11 +99,13 @@ def upload_document(
             row = conn.execute(
                 f"""
                 INSERT INTO documents
-                    (course_id, filename, object_key, content_type, size_bytes, status, series_id, version)
-                VALUES (%s, %s, %s, %s, %s, 'processing', %s, %s)
+                    (course_id, filename, object_key, content_type, size_bytes, status, series_id, version,
+                     vision_mode, vision_status)
+                VALUES (%s, %s, %s, %s, %s, 'processing', %s, %s, %s, %s)
                 RETURNING {DOCUMENT_COLUMNS}
                 """,
-                (course_id, filename, object_key, content_type, len(data), series, version),
+                (course_id, filename, object_key, content_type, len(data), series, version, mode,
+                 "off" if mode == "basic" else "running"),
             ).fetchone()
     except Exception:
         try:
@@ -123,18 +138,19 @@ def retry_document(
     user: CurrentUser,
 ) -> dict:
     with connect() as conn:
-        _lock_series(conn, user["id"], document_id)
+        _lock_series(conn, user["id"], document_id, recover=True)
         row = conn.execute(
             f"""
             UPDATE documents
-            SET status = 'processing', error = NULL, chunk_count = 0, updated_at = now()
-            WHERE id = %s AND status = 'failed'
+            SET status = 'processing', error = NULL, chunk_count = 0, updated_at = now(),
+                vision_status=CASE WHEN vision_mode='basic' THEN 'off' ELSE 'running' END, vision_stats=DEFAULT
+            WHERE id = %s AND (status = 'failed' OR (status = 'processing' AND updated_at < now() - interval '3 minutes'))
             RETURNING {DOCUMENT_COLUMNS}
             """,
             (document_id,),
         ).fetchone()
     if row is None:
-        raise HTTPException(status_code=409, detail="只有失败的文档可以重试")
+        raise HTTPException(status_code=409, detail="只能重试失败或已中断超过 3 分钟的文档")
     background_tasks.add_task(ingest_document, document_id)
     return row
 
@@ -166,8 +182,48 @@ def delete_document(document_id: int, user: CurrentUser) -> None:
     try:
         for row in rows:
             search.delete_document_chunks(row["id"])
+            with connect() as conn:
+                images = conn.execute("SELECT object_key FROM document_visuals WHERE document_id=%s",
+                                      (row["id"],)).fetchall()
+            for image in images:
+                storage.remove_document(image["object_key"])
             storage.remove_document(row["object_key"])
     except Exception:
         raise HTTPException(503, "资料已停用，清理未完成，请重试删除") from None
     with connect() as conn:
         conn.execute("DELETE FROM documents WHERE course_id=%s AND series_id=%s AND deleting", key)
+
+
+@router.post("/documents/{document_id}/reparse", status_code=202)
+def reparse_document(document_id: int, user: CurrentUser, background_tasks: BackgroundTasks,
+                     vision_mode: Mode | None = None) -> dict:
+    from io import BytesIO
+    with connect() as conn:
+        doc = get_owned_document(conn, user["id"], document_id)
+        _lock_series(conn, user["id"], document_id)
+    try:
+        data = storage.get_document(doc["object_key"])
+    except StorageError:
+        raise HTTPException(503, "原文件暂时无法读取") from None
+    return upload_document(doc["course_id"], background_tasks, user,
+                           UploadFile(BytesIO(data), filename=doc["filename"]), document_id, vision_mode)
+
+
+@router.get("/documents/{document_id}/visuals/{visual_id}")
+def read_visual(document_id: int, visual_id: int, user: CurrentUser):
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT v.object_key FROM document_visuals v
+               JOIN documents d ON d.id=v.document_id JOIN courses c ON c.id=d.course_id
+               WHERE EXISTS (SELECT 1 FROM chunks ch WHERE ch.document_id=d.id AND ch.visual_id=v.id)
+                 AND v.id=%s AND d.id=%s AND c.owner_id=%s AND d.status='ready' AND NOT d.deleting""",
+            (visual_id, document_id, user["id"])
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "原图不存在")
+    try:
+        data = storage.get_document(row["object_key"])
+    except StorageError:
+        raise HTTPException(503, "原图暂时无法读取") from None
+    return Response(data, media_type="image/png",
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
