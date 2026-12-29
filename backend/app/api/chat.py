@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["chat"])
 
 CITATION_RE = re.compile(r"[\[【](\d{1,3})[\]】]")
+INLINE_CODE_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 REASONING_STORE_LIMIT = 16000
 POLL_INTERVAL_SECONDS = 0.2
 HEARTBEAT_INTERVAL_SECONDS = 10.0
@@ -152,9 +153,28 @@ def _context_view(index: int, context: dict) -> dict:
     }
 
 
+def _prose_for_citations(answer: str) -> str:
+    """Drop fenced blocks and inline code so [n] inside Mermaid/code is not a citation."""
+    lines = answer.replace("\r\n", "\n").split("\n")
+    kept: list[str] = []
+    fence: str | None = None
+    for line in lines:
+        marker = re.match(r"^[ \t]*(`{3,}|~{3,})", line)
+        if fence is not None:
+            stripped = line.strip()
+            if stripped and set(stripped) == {fence[0]} and len(stripped) >= len(fence):
+                fence = None
+            continue
+        if marker:
+            fence = marker.group(1)
+            continue
+        kept.append(line)
+    return INLINE_CODE_RE.sub("", "\n".join(kept))
+
+
 def _extract_citations(answer: str, contexts: list[dict]) -> list[dict]:
     indices: list[int] = []
-    for match in CITATION_RE.finditer(answer):
+    for match in CITATION_RE.finditer(_prose_for_citations(answer)):
         index = int(match.group(1))
         if 1 <= index <= len(contexts) and index not in indices:
             indices.append(index)

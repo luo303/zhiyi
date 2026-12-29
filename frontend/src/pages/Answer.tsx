@@ -6,6 +6,8 @@ import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import LearningView from './LearningView'
 import { learningTable } from '../chat/learning.ts'
+import { extractMermaidSource } from '../chat/mermaid-block.ts'
+import MermaidBlock from './MermaidBlock'
 import { createTextThrottle } from '../chat/throttle.ts'
 import { studyPreview } from '../chat/study-preview.ts'
 import { useTypewriter } from '../chat/useTypewriter.ts'
@@ -17,6 +19,7 @@ import { useTypewriter } from '../chat/useTypewriter.ts'
  */
 const AnswerText = createContext('')
 const CitationsContext = createContext<Citation[]>([])
+const MarkdownStreamingContext = createContext(false)
 
 type CitationActions = {
   activeIndex: number | null
@@ -86,6 +89,16 @@ const Comparison: NonNullable<Components['table']> = ({ children, node }) => {
     cite={mark => <ReferenceInline>{mark}</ReferenceInline>} /> : table
 }
 
+function CodePre({ children }: { children?: ReactNode }) {
+  const streaming = useContext(MarkdownStreamingContext)
+  if (isValidElement(children)) {
+    const props = children.props as { className?: unknown; children?: unknown }
+    const source = extractMermaidSource(props)
+    if (source !== null) return <MermaidBlock source={source} streaming={streaming} />
+  }
+  return <pre>{children}</pre>
+}
+
 const MD_COMPONENTS: Components = {
   p: ({ children }) => <p><ReferenceInline>{children}</ReferenceInline></p>,
   li: ({ children }) => <li><ReferenceInline>{children}</ReferenceInline></li>,
@@ -101,6 +114,7 @@ const MD_COMPONENTS: Components = {
   blockquote: ({ children }) => <blockquote><ReferenceInline>{children}</ReferenceInline></blockquote>,
   ol: Steps,
   table: Comparison,
+  pre: CodePre,
   img: () => null,
   a: ({ children }) => <>{children}</>,
 }
@@ -110,7 +124,9 @@ const REMARK_PLUGINS = [remarkGfm]
 const MemoizedMarkdown = memo(function MemoizedMarkdown({ content, citations, streaming }: { content: string; citations: Citation[]; streaming?: boolean }) {
   return <CitationsContext.Provider value={citations}>
     <AnswerText.Provider value={streaming ? '' : content}>
-      <Markdown skipHtml remarkPlugins={REMARK_PLUGINS} components={MD_COMPONENTS}>{content}</Markdown>
+      <MarkdownStreamingContext.Provider value={Boolean(streaming)}>
+        <Markdown skipHtml remarkPlugins={REMARK_PLUGINS} components={MD_COMPONENTS}>{content}</Markdown>
+      </MarkdownStreamingContext.Provider>
     </AnswerText.Provider>
   </CitationsContext.Provider>
 })

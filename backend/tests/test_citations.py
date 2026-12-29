@@ -32,3 +32,20 @@ def test_citations_are_mapped_to_valid_contexts() -> None:
 
 def test_citations_empty_when_model_does_not_cite() -> None:
     assert _extract_citations("没有引用。", CONTEXTS) == []
+
+
+def test_citations_ignore_code_blocks_and_inline_code() -> None:
+    CONTEXTS_TWO = CONTEXTS + [{**CONTEXTS[1], "chunk_id": 13}]
+    answer = (
+        "流程如下[1]：\n"
+        "```mermaid\n"
+        "flowchart LR\n"
+        "  A[2] --> B[3]\n"
+        "```\n"
+        "行内代码 `[2]` 不算引用。\n"
+        "~~~python\n"
+        "x = [3]\n"
+        "~~~\n"
+    )
+    citations = _extract_citations(answer, CONTEXTS_TWO)
+    assert [item["index"] for item in citations] == [1]

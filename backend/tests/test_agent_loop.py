@@ -341,6 +341,21 @@ def test_quiz_mode_instructions_and_memory_context_present():
     assert "01概述.pptx" in sys_prompt
 
 
+def test_system_prompt_encourages_mermaid_diagrams():
+    agent = _make_agent()
+    captured = {}
+
+    async def s(**kw):
+        if "messages" not in captured:
+            captured["messages"] = kw["messages"]
+        yield ChatDelta(content="完成")
+
+    asyncio.run(_run_agent(agent, s))
+    sys_prompt = captured["messages"][0]["content"]
+    assert "```mermaid" in sys_prompt
+    assert "ASCII" in sys_prompt
+
+
 def test_cancellation_stops_loop_before_next_llm_round():
     agent = _make_agent()
     cancel = threading.Event()
