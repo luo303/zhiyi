@@ -50,7 +50,6 @@ class Settings(BaseSettings):
     vision_max_calls_per_document: int = Field(default=100, ge=1, le=2000)
     vision_image_max_edge: int = Field(default=2048, ge=512, le=4096)
     pdf_render_dpi: int = Field(default=180, ge=72, le=300)
-    libreoffice_path: str = ""
 
     retrieval_candidate_k: int = Field(default=20, ge=1, le=100)
     retrieval_top_k: int = Field(default=8, ge=1, le=50)

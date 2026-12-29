@@ -32,7 +32,7 @@
 | Embedding | 平台内置 SiliconFlow `BAAI/bge-m3`，1024 维 |
 | 对话模型 | 用户 BYOK，OpenAI Chat Completions 协议（`stream=true`；原生 `tools` 优先，明确 400 不支持工具时自动降级 `<tool_call>` 文本协议） |
 | 长期记忆提炼 | 后台使用用户 BYOK 对话模型；平台 Embedding 生成记忆向量 |
-| 文档解析 | `pypdf`、`pypdfium2`、Pillow、`python-pptx`、`python-docx`，复杂幻灯片整页渲染需 LibreOffice |
+| 文档解析 | `pypdf`、`pypdfium2`、Pillow、`python-pptx`、`python-docx`，`rpptx` 整页渲染幻灯片，`pylopdf-fonts-zh-cn` 提供中文字体 |
 | 前端 | React 19 + TypeScript + Vite 8，GSAP，Lucide 图标，react-markdown + remark-gfm |
 | 异步 | FastAPI `BackgroundTasks`（文档入库与记忆提炼；仅 MVP 演示使用，非持久化队列） |
 | 测试 | pytest + FastAPI TestClient；集成测试用假 Embedding/LLM，不消耗外部模型额度 |
@@ -139,7 +139,7 @@ cd frontend && npm install && npm run dev
 
 更新依赖并手动执行迁移至 0011。在「模型设置 → 视觉模型」填写公网 HTTPS 的 OpenAI 兼容 Chat Completions 服务、模型名和 Key，或复制当前对话配置。测试连接会发送一张随机数字图并产生一次调用。保存后可在资料栏选择基础、智能或全页解析。未配置时沿用基础解析，不会自动发送图片。旧资料选择「重新解析」生成新版本。
 
-PDF 和 PPTX 全页模式会向用户的视觉服务发送页面截图及相关文字。智能模式自动筛选。复杂幻灯片需安装 LibreOffice 和相应中文字体，可通过 `LIBREOFFICE_PATH` 指定 soffice 可执行文件。用量上限、失败处理、原图访问和部署注意事项见[视觉解析说明](docs/visual-ingestion.md)。
+PDF 和 PPTX 全页模式会向用户的视觉服务发送页面截图及相关文字。智能模式自动筛选。PPTX 渲染器和中文字体随 `requirements.txt` 安装，无需另装办公软件。用量上限、失败处理、原图访问和部署注意事项见[视觉解析说明](docs/visual-ingestion.md)。
 
 ## BYOK 对话模型
 
