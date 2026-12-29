@@ -42,6 +42,16 @@ class Settings(BaseSettings):
     embedding_api_key: SecretStr
     embedding_batch_size: int = Field(default=16, ge=1, le=128)
 
+    vision_enabled: bool = True
+    vision_max_concurrency: int = Field(default=2, ge=1, le=8)
+    vision_timeout_seconds: int = Field(default=90, ge=1, le=600)
+    vision_max_retries: int = Field(default=1, ge=0, le=3)
+    vision_max_tokens: int = Field(default=4096, ge=128, le=32768)
+    vision_max_calls_per_document: int = Field(default=100, ge=1, le=2000)
+    vision_image_max_edge: int = Field(default=2048, ge=512, le=4096)
+    pdf_render_dpi: int = Field(default=180, ge=72, le=300)
+    libreoffice_path: str = ""
+
     retrieval_candidate_k: int = Field(default=20, ge=1, le=100)
     retrieval_top_k: int = Field(default=8, ge=1, le=50)
     chat_history_messages: int = Field(default=10, ge=0, le=50)

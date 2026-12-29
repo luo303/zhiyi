@@ -1,6 +1,8 @@
 import logging
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
 
 from app.api import auth, chat, courses, documents, memory, model_settings
@@ -20,6 +22,12 @@ def create_app() -> FastAPI:
     app.include_router(documents.router)
     app.include_router(memory.router)
     app.include_router(model_settings.router)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        if request.url.path.startswith("/api/v1/model-settings"):
+            return JSONResponse(status_code=422, content={"detail": "模型配置格式或长度不正确"})
+        return await request_validation_exception_handler(request, exc)
 
     @app.exception_handler(MemoryInvalid)
     async def memory_invalid_handler(request: Request, exc: MemoryInvalid):
