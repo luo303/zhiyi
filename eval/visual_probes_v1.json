@@ -1,0 +1,162 @@
+{
+  "version": "visual-v1",
+  "scope": "按指定页或图核对。参考答案来自人工读图和原生表格。无答案题单独统计。",
+  "samples": [
+    {
+      "id": "sample-01",
+      "document": "课件(1).pdf",
+      "locator": "第 8 页",
+      "region": "Technical Management Processes 栏",
+      "query": "图中 Risk Management Process 的编号是什么，属于哪一组？",
+      "answerable_in_target": true,
+      "expected": [
+        "6.3.4",
+        "Technical Management Processes"
+      ],
+      "focus": "分类与编号"
+    },
+    {
+      "id": "sample-02",
+      "document": "课件(1).pdf",
+      "locator": "第 71 页",
+      "region": "项目文件跨列标题下右侧列",
+      "query": "按第 71 页表格，需求跟踪矩阵属于项目管理计划还是项目文件？",
+      "answerable_in_target": true,
+      "expected": [
+        "项目文件"
+      ],
+      "focus": "跨列表头"
+    },
+    {
+      "id": "sample-03",
+      "document": "课件(1).pdf",
+      "locator": "第 213 页",
+      "region": "图上方三条入边",
+      "query": "哪三项直接指向“项目组织的规划”？",
+      "answerable_in_target": true,
+      "expected": [
+        "项目组织设计 → 项目组织的规划",
+        "工作设计 → 项目组织的规划",
+        "职务分析 → 项目组织的规划"
+      ],
+      "focus": "箭头方向与多输入"
+    },
+    {
+      "id": "sample-04",
+      "document": "课件(1).pdf",
+      "locator": "第 213 页",
+      "region": "图右下分支",
+      "query": "项目人力资源管理图中，团队建设下列出了哪三项？",
+      "answerable_in_target": true,
+      "expected": [
+        "团队精神",
+        "冲突协调",
+        "问题解决"
+      ],
+      "focus": "分支归属"
+    },
+    {
+      "id": "sample-05",
+      "document": "课件(1).pdf",
+      "locator": "第 246 页",
+      "region": "下方 ENABLING 框",
+      "query": "图中 Managing Safety 属于哪个英文分组？",
+      "answerable_in_target": true,
+      "expected": [
+        "ENABLING"
+      ],
+      "focus": "英文图中文字"
+    },
+    {
+      "id": "sample-06",
+      "document": "07数据流测试.pptx",
+      "locator": "第 21 张幻灯片",
+      "region": "左图，数字节点 29",
+      "query": "第 21 张左图的节点 29 直接分叉到哪两个编号？",
+      "answerable_in_target": true,
+      "expected": [
+        "29 → 30",
+        "29 → 34"
+      ],
+      "focus": "同页多图定位"
+    },
+    {
+      "id": "sample-07",
+      "document": "07数据流测试.pptx",
+      "locator": "第 21 张幻灯片",
+      "region": "右图，字母节点 B、C",
+      "query": "第 21 张右图中，C 的出边指向哪里？B 和 C 能否形成回路？",
+      "answerable_in_target": true,
+      "expected": [
+        "C → B",
+        "B → C",
+        "形成回路"
+      ],
+      "focus": "回边与同页多图定位"
+    },
+    {
+      "id": "sample-08",
+      "document": "07数据流测试.pptx",
+      "locator": "第 57 张幻灯片",
+      "region": "TCOVER12 行",
+      "query": "全定义-使用测试中，TCOVER12 对应的测试条件、变量、定义-使用对和子路径分别是什么？",
+      "answerable_in_target": true,
+      "expected": [
+        "TCOND10",
+        "max",
+        "5 → 8",
+        "0, 1, 2, 4, 5, 6, 8"
+      ],
+      "focus": "图片表格逐字段匹配"
+    },
+    {
+      "id": "sample-09",
+      "document": "07数据流测试.pptx",
+      "locator": "第 57 张幻灯片",
+      "region": "TCOND5 两行",
+      "query": "TCOND5 对应哪些覆盖项？各自的子路径是什么？",
+      "answerable_in_target": true,
+      "expected": [
+        "TCOVER5 = 0, 1, 2, 3, 6",
+        "TCOVER6 = 0, 1, 2, 4, 5, 6"
+      ],
+      "focus": "重复键与多行对应"
+    },
+    {
+      "id": "sample-10",
+      "document": "05-决策表测试.pptx",
+      "locator": "第 12 张幻灯片",
+      "region": "读书指南决策表，规则 2 与 6",
+      "query": "“继续读下去”对应哪两条规则？",
+      "answerable_in_target": true,
+      "expected": [
+        "规则 2",
+        "规则 6"
+      ],
+      "focus": "空格占位与列对齐"
+    },
+    {
+      "id": "sample-11",
+      "document": "05-决策表测试.pptx",
+      "locator": "第 12 张幻灯片",
+      "region": "读书指南决策表，规则 7",
+      "query": "读者不疲倦，对内容不感兴趣，书中的内容使他糊涂，应采取什么行动？",
+      "answerable_in_target": true,
+      "expected": [
+        "规则 7",
+        "跳到下一章去读"
+      ],
+      "focus": "条件组合与动作"
+    },
+    {
+      "id": "sample-12",
+      "document": "07数据流测试.pptx",
+      "locator": "第 57 张幻灯片",
+      "region": "限定第 57 张图表",
+      "query": "仅根据这张表，TCOVER14 的子路径是什么？",
+      "answerable_in_target": false,
+      "expected": [],
+      "focus": "不可回答，仅限指定表格"
+    }
+  ]
+}
