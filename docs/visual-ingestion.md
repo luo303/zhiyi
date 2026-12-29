@@ -2,7 +2,7 @@
 
 ## 使用
 
-先更新 Python 依赖，手动执行迁移 `0011_document_visuals`。复杂 PPTX 需要 LibreOffice、中文字体和可写的临时目录。程序依次检查 `LIBREOFFICE_PATH`、PATH 中的 soffice、Windows 项目本地 `.venv-tools.local/libreoffice/program/soffice.com`。缺失时保留可提取的正文和独立图片，并报告页面转换失败。
+先更新 Python 依赖，手动执行迁移 `0011_document_visuals`。`rpptx` 和中文字体包 `pylopdf-fonts-zh-cn` 已列入 `requirements.txt`，无需安装办公软件或配置可执行文件路径。
 
 在「模型设置 → 视觉模型」保存支持图片输入的公网 HTTPS Chat Completions 端点，或复制当前对话配置。复制后两份设置独立，清除一份不会清除另一份。测试连接发送一张本地生成的随机数字图，会调用一次模型。未配置或平台关闭视觉时默认基础解析。已上传资料需手动点「重新解析」，创建独立版本。
 
@@ -35,7 +35,8 @@ flowchart LR
 ```
 
 - 正文以 600 字符和 80 字符重叠切分。表格保留空列，按行分组并重复表头，能确定列号和动作的决策表按规则展开。PPTX 保留旧文字转写供黄金集验证，索引读取完整网格。Markdown 围栏优先整体保留，超过 4000 字符按行分段。极端长行有硬上限。
-- PDFium 按页渲染，串行访问引擎。单次 PPTX 转换使用独立配置目录，拒绝宏和非超链接外部关系，超时或页数不一致时不关联整页图。渲染保真度受字体、图形兼容性和动画影响。
+- PDFium 串行渲染 PDF。`PDF_RENDER_DPI` 仅影响 PDF。PPTX 使用 `python-pptx` 按原始顺序选页，在内存中保留本页、母版和关联资源，移除动画时间轴，校正旧版组合图形的局部坐标。`rpptx` 加载 Noto Sans SC，按 `VISION_IMAGE_MAX_EDGE` 直接输出 PNG。原件保持不变。
+- 含宏、非超链接外部关系或页数不匹配的 PPTX 跳过整页识别。渲染报错时记录问题，继续处理原生文本和可提取的独立图。进程内渲染没有独立的转换超时。静态图可能出现动画元素重叠、字体替换、特殊图形或背景丢失。例如《05-决策表测试》第 12 页标注框遮挡部分单元格，检索仍保留原生表格。
 - `vision_model_settings` 按用户保存 Fernet 密文。`GET/PUT/DELETE /api/v1/model-settings/vision` 管理配置，`POST /api/v1/model-settings/vision/test` 测图。上传或 `POST /api/v1/documents/{id}/reparse` 接受 `vision_mode`。每版独立原件，系列锁和切换规则沿用文档版本功能。
 - 图像输出为结构化 JSON。保留文字、图中标签、有向边、条件、表头、行和不确定项。模型不提供资源 ID。识别不完整的块标为 `visual_uncertain`，提示模型避免确答，不作为练习的引用。装饰图不生成切片。格式校验无法证明数值、方向或所属关系正确，请看图核实。
 - `chunks(document_id,visual_id)` 复合外键限定同版来源，`source_span` 标注图号或识别表格的数据行。ES 仍索引文字和向量，沿用 BM25 + kNN + RRF。混合命中按 ID 回 PG 复核当前版本。连续阅读、精确查词与混合检索共享证据登记，只有正文引用进入快照。

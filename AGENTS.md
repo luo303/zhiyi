@@ -20,7 +20,7 @@
 - Embedding：平台内置 SiliconFlow `BAAI/bge-m3`，1024 维，密钥只在 env。
 - 对话模型：由用户在页面配置 BYOK，仅支持 OpenAI Chat Completions 协议；API Key 使用 Fernet 加密保存、不回显。聊天用流式回答，被动解析 `reasoning_content`/`reasoning` 及正文开头 `<think>` 标签（不向请求体传 `enable_thinking` 等额外参数）；原生 `tools` 优先，仅首轮未输出正文且收到明确拒绝 tools/function 的 HTTP 400 时降级 `<tool_call>` 文本协议；长期记忆提炼使用同一配置做后台非流式调用。
 - 长期记忆：用户级跨会话数据存 PostgreSQL（`memories` / `memory_versions` / `memory_evidence` / `memory_candidates` / `memory_settings` / `memory_extractions` / `memory_vectors`）；记忆向量由平台 Embedding 生成并存入 pgvector；模式 `auto / suggest / off`；提炼和注入的具体规则见 `docs/memory.md`。
-- 文档解析：`pypdf`、`pypdfium2`、Pillow、`python-pptx`、`python-docx`。复杂 PPTX 使用 LibreOffice 整页渲染。`basic` 不调用视觉模型，`smart/full` 仅在用户启用后发送图片和相关上下文。
+- 文档解析：`pypdf`、`pypdfium2`、Pillow、`python-pptx`、`python-docx`。复杂 PPTX 使用 `rpptx` 逐页渲染，`pylopdf-fonts-zh-cn` 提供中文字体。`basic` 不调用视觉模型，`smart/full` 仅在用户启用后发送图片和相关上下文。
 - 前端：React 19 + TypeScript + Vite 8，位于 `frontend/`。使用 GSAP、Lucide React、react-markdown 和 remark-gfm，界面与动效实现见 `docs/frontend.md`。
 
 PostgreSQL 是业务、文档切片与长期记忆的来源；Elasticsearch 索引可从 PostgreSQL 切片重建（需要重新调用 Embedding）；MinIO 存不可变原文。记忆向量放在 PostgreSQL 的 pgvector 扩展中，不引入独立向量数据库。当前不做微服务拆分，不引入额外消息队列；不为实训项目提前建设生产级运维设施。
