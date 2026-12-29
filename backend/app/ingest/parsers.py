@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import re
+from zipfile import BadZipFile, ZipFile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +17,9 @@ class ParsedSection:
     locator: str
     page: int | None = None
     slide: int | None = None
+    images: tuple[bytes, ...] = ()
+    render_slide: bool = False
+    layout: str = ""  # Native grid retains blank cells; text remains the historical transcript.
 
 
 SUPPORTED_EXTENSIONS = frozenset({".pdf", ".md", ".markdown", ".docx", ".pptx"})
@@ -26,27 +30,36 @@ def _clean_text(text: str) -> str:
     return text.replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n").strip()
 
 
-def parse_document(filename: str, data: bytes) -> list[ParsedSection]:
+def parse_document(filename: str, data: bytes, *, visual: bool = False) -> list[ParsedSection]:
     extension = Path(filename).suffix.lower()
     if extension not in SUPPORTED_EXTENSIONS:
         raise DocumentParseError("仅支持 PDF、Markdown、PPTX、DOCX 文件")
     if not data:
         raise DocumentParseError("文件内容为空")
+    if extension in {".pptx", ".docx"}:
+        try:
+            with ZipFile(io.BytesIO(data)) as archive:
+                if len(archive.filelist) > 20000 or sum(f.file_size for f in archive.filelist) > 256 * 1024**2:
+                    raise DocumentParseError("Office 文档解压后过大")
+        except BadZipFile:
+            raise DocumentParseError("Office 文档格式无效") from None
     if extension == ".pdf":
-        sections = _parse_pdf(data)
+        sections = _parse_pdf(data, visual)
     elif extension in {".md", ".markdown"}:
         sections = _parse_markdown(data)
     elif extension == ".docx":
-        sections = _parse_docx(data)
+        sections = _parse_docx(data, visual)
     else:
-        sections = _parse_pptx(data)
+        sections = _parse_pptx(data, visual)
+    if visual and sections:
+        return sections
     cleaned = [section for section in sections if section.text.strip()]
     if not cleaned:
         raise DocumentParseError("文档中没有可提取的文本")
     return cleaned
 
 
-def _parse_pdf(data: bytes) -> list[ParsedSection]:
+def _parse_pdf(data: bytes, visual: bool) -> list[ParsedSection]:
     from pypdf import PdfReader
 
     try:
@@ -58,11 +71,14 @@ def _parse_pdf(data: bytes) -> list[ParsedSection]:
             try:
                 text = _clean_text(page.extract_text() or "")
             except Exception as exc:
+                if visual:
+                    sections.append(ParsedSection("", f"第 {number} 页", page=number))
+                    continue
                 raise DocumentParseError(f"读取 PDF 第 {number} 页失败") from exc
-            if text:
+            if text or visual:
                 sections.append(ParsedSection(text=text, locator=f"第 {number} 页", page=number))
         if not sections:
-            raise DocumentParseError("PDF 未提取到文本，可能是扫描件（当前不支持 OCR）")
+            raise DocumentParseError("PDF 未提取到文本，扫描页请开启视觉解析")
         return sections
     except DocumentParseError:
         raise
@@ -87,8 +103,15 @@ def _parse_markdown(data: bytes) -> list[ParsedSection]:
             locator = f"章节：{title}" if title else "正文"
             sections.append(ParsedSection(text=body, locator=locator))
 
+    fence = ""
     for line in text.replace("\r\n", "\n").replace("\r", "\n").splitlines():
-        match = _MARKDOWN_HEADING.match(line)
+        marker = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if marker:
+            if not fence:
+                fence = marker[1]
+            elif marker[1].startswith(fence):
+                fence = ""
+        match = None if fence else _MARKDOWN_HEADING.match(line)
         if match:
             flush()
             title = match.group(1).strip()
@@ -112,7 +135,7 @@ def _df_iter_blocks(document):
             yield Table(child, document)
 
 
-def _parse_docx(data: bytes) -> list[ParsedSection]:
+def _parse_docx(data: bytes, visual: bool) -> list[ParsedSection]:
     from docx import Document
 
     try:
@@ -121,36 +144,42 @@ def _parse_docx(data: bytes) -> list[ParsedSection]:
         title: str | None = None
         buffer: list[str] = []
 
+        images = []
+
         def flush() -> None:
-            if not buffer:
+            if not buffer and not images:
                 return
             body = _clean_text("\n".join(buffer))
-            if body:
+            if body or images:
                 locator = f"章节：{title}" if title else "正文"
-                sections.append(ParsedSection(text=body, locator=locator))
+                sections.append(ParsedSection(body, locator, images=tuple(images)))
+                images.clear()
 
         for block in _df_iter_blocks(document):
             if hasattr(block, "text"):
                 text = block.text.strip()
-                if not text:
-                    continue
                 style_name = (block.style.name if block.style is not None else "") or ""
                 is_heading = style_name.lower().startswith("heading") or style_name.startswith("标题")
                 if is_heading:
                     flush()
                     title = text
                     buffer = [text]
-                else:
+                elif text:
                     buffer.append(text)
             else:
                 rows: list[str] = []
                 for row in block.rows:
                     cells = [cell.text.strip().replace("\n", " ") for cell in row.cells]
-                    line = " | ".join(cell for cell in cells if cell)
+                    line = " | ".join(cells) if any(cells) else ""
                     if line:
                         rows.append(line)
                 if rows:
-                    buffer.append("\n".join(rows))
+                    buffer.append("\n" + "\n".join(rows) + "\n")
+            if visual:
+                for blip in block._element.xpath(".//a:blip"):
+                    rid = blip.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed")
+                    part = document.part.related_parts.get(rid)
+                    images.append(part.blob if part else b"")
         flush()
         if not sections:
             raise DocumentParseError("DOCX 未提取到文本")
@@ -172,7 +201,7 @@ def _shape_texts(shape) -> list[str]:
     if getattr(shape, "has_table", False):
         for row in shape.table.rows:
             cells = [cell.text.strip().replace("\n", " ") for cell in row.cells]
-            line = " | ".join(cell for cell in cells if cell)
+            line = " | ".join(cells) if any(cells) else ""
             if line:
                 texts.append(line)
     if getattr(shape, "shape_type", None) == MSO_SHAPE_TYPE.GROUP:
@@ -181,7 +210,30 @@ def _shape_texts(shape) -> list[str]:
     return texts
 
 
-def _parse_pptx(data: bytes) -> list[ParsedSection]:
+def _slide_media(slide, presentation):
+    root = slide.shapes._spTree
+    # A rendered page preserves connectors, grouped labels and crops.
+    complex_layout = bool(root.xpath(".//p:cxnSp|.//p:graphicFrame[not(.//a:tbl)]|.//p:grpSp//p:pic|.//a:custGeom"))
+    complex_layout |= len(root.xpath(".//p:sp")) >= 8
+    pictures = []
+    for shape in slide.shapes:
+        if not hasattr(type(shape), "image"):
+            continue
+        try:
+            if any((shape.crop_left, shape.crop_top, shape.crop_right, shape.crop_bottom, shape.rotation)):
+                complex_layout = True
+            if shape.width * shape.height < presentation.slide_width * presentation.slide_height * 0.003:
+                continue
+            pictures.append((shape.top, shape.left, shape.image.blob))
+            if shape.image.ext not in {"png", "jpg", "jpeg", "bmp", "gif", "webp"}:
+                complex_layout = True
+        except Exception:
+            complex_layout = True
+    pictures.sort(key=lambda p: (p[0] // max(1, presentation.slide_height // 10), p[1]))
+    return tuple(p[2] for p in pictures), complex_layout
+
+
+def _parse_pptx(data: bytes, visual: bool) -> list[ParsedSection]:
     from pptx import Presentation
 
     try:
@@ -198,10 +250,14 @@ def _parse_pptx(data: bytes) -> list[ParsedSection]:
                     if notes:
                         parts.append("备注：" + notes)
             text = _clean_text("\n".join(part for part in parts if part.strip()))
-            if text:
-                sections.append(
-                    ParsedSection(text=text, locator=f"第 {number} 张幻灯片", slide=number)
+            if text or visual:
+                images, render = _slide_media(slide, presentation) if visual else ((), False)
+                transcript = "\n".join(
+                    " | ".join(cell for cell in line.split(" | ") if cell.strip())
+                    if " | " in line else line for line in text.splitlines()
                 )
+                sections.append(ParsedSection(transcript, f"第 {number} 张幻灯片", slide=number,
+                                              images=images, render_slide=render, layout=text))
         if not sections:
             raise DocumentParseError("PPTX 未提取到文本")
         return sections
