@@ -16,6 +16,8 @@ pypdf==7.4.2
 pypdfium2==5.16.1
 Pillow==13.0.0
 python-pptx==1.0.2
+rpptx==0.16.0
+pylopdf-fonts-zh-cn==0.1.1
 python-docx==1.2.0
 # Tests
 pytest==9.0.3

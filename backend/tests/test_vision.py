@@ -97,13 +97,52 @@ def test_visual_chunks_keep_rows_and_flag_uncertainty():
     assert not parse_study("|问题|答案|来源|\n|---|---|---|\n|问|答|[1]|",
                            [{"index": 1, "kind": "visual_uncertain"}])
 
-def test_cropped_or_complex_slides_use_rendered_pages(monkeypatch):
-    import app.ingest.render as render
 
-    sections = [ParsedSection("示例", "第 1 张幻灯片", slide=1, render_slide=True)]
-    monkeypatch.setattr(render, "convert_slides", lambda _: b"invalid")
-    item, = render.candidates(b"", sections, "smart")
-    assert item.error and not item.png
+def test_flowchart_keeps_grouped_condition_labels(monkeypatch):
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "vision_image_max_edge", 1024)
+    data = next(ROOT.rglob("06*.pptx")).read_bytes()
+    sections = [ParsedSection("", str(i), slide=i, render_slide=i == 65) for i in range(1, 75)]
+    item, = candidates(data, sections, "smart")
+    assert item.section == 64 and item.kind == "page" and not item.error
+    with Image.open(io.BytesIO(item.png)) as image:
+        assert image.size == (1024, 768)
+        # The red “声明语句” label disappears with unscaled legacy group coordinates.
+        label = image.crop((794, 215, 899, 255)).convert("RGB")
+        assert sum(r > 180 and g < 100 and b < 100 for r, g, b in label.get_flattened_data()) > 100
+
+
+def test_full_slides_preserve_indices_across_blank_page(monkeypatch):
+    from pptx import Presentation
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "vision_image_max_edge", 512)
+    deck = Presentation()
+    for color in ("red", None, "blue"):
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        if color:
+            image = io.BytesIO()
+            Image.new("RGB", (48, 48), color).save(image, "PNG")
+            slide.shapes.add_picture(image, 0, 0, deck.slide_width, deck.slide_height)
+    out = io.BytesIO()
+    deck.save(out)
+    data = out.getvalue()
+    sections = parse_document("colors.pptx", data, visual=True)
+    pages = list(candidates(data, sections, "full"))
+    assert [(p.section, p.kind) for p in pages] == [(0, "page"), (2, "page")]
+    for page, rgb in zip(pages, [(255, 0, 0), (0, 0, 255)]):
+        with Image.open(io.BytesIO(page.png)) as img:
+            assert img.convert("RGB").getpixel((50, 50)) == rgb
+
+
+def test_failed_slide_keeps_embedded_picture():
+    buf = io.BytesIO()
+    Image.new("RGB", (12, 12), "blue").save(buf, "PNG")
+    section = ParsedSection("示例", "第 1 张幻灯片", slide=1, images=(buf.getvalue(),))
+    failed, picture = candidates(b"invalid", [section], "full")
+    assert failed.error and not failed.png
+    assert picture.kind == "image" and picture.original == buf.getvalue()
 
 
 def test_visual_client_disallows_private_destinations_and_provider_errors(monkeypatch):
