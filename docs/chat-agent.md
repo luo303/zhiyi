@@ -201,7 +201,7 @@ ALTER TABLE messages
 - **思考与工具交错时间线**（`frontend/src/chat/reasoning-timeline.ts` + `Reasoning.tsx`）：
   - 纯函数 `buildReasoningTimeline(reasoning, toolTrace)` 按 `reasoning_chars` 偏移把 `reasoning` 切成若干文本段，在对应位置插入工具簇（同一偏移的并行工具归入同一簇；老消息没有 `reasoning_chars` 时排在末尾）。因此流式过程与刷新后读取历史还原出的顺序完全一致。
   - UI 用左侧竖向导轨串联：文本段前是 muted 圆点，工具簇前是工具图标圆节点；工具步骤卡片显示 Lucide 图标、中文 `label`、`detail`、转圈/`duration_ms`/异常/跳过状态；偏移小于当前游标时不会切出空段。思考/工具阶段默认展开并显示实时计时，作答开始或完成后默认收起；手动展开/收起 override 不被覆盖。
-  - 摘要显示“已思考 Xs · 已查阅 N 次”（无思考耗时但有工具记录时显示“已查阅 N 次资料”），`styles.css` 复用 `--line`/`--muted`/`--accent` 等变量适配深浅主题，`.reasoning-body` 最大高度 300px 内部滚动。
+  - 摘要显示“已思考 Xs · 已查阅 N 次”（`duration.ts` 的 `formatSeconds` 将毫秒向下取整为整数秒，思考中实时计时同样显示整数秒；无思考耗时但有工具记录时显示“已查阅 N 次资料”），`styles.css` 复用 `--line`/`--muted`/`--accent` 等变量适配深浅主题，`.reasoning-body` 最大高度 300px 内部滚动。
 - **引用详情浮层卡片（默认不展示底部引用列表）**：
   - 底部 `.source-list` 已移除（避免几十条引用把对话拉长）；`Source` 组件仅保留给复习/小测卡片解析来源使用。
   - `Answer.tsx` 的 `ReferenceInline` 点击 `[n]` 通过模块级 `CitationActionsContext` 回调上报 `(index, anchorButton)`，选中编号同样经 Context 下发；`MD_COMPONENTS` 与 `remarkPlugins` 都是模块常量，且 `MemoizedMarkdown` 用 `memo` 隔离 AST 解析——点击角标只重渲染 `ReferenceInline` 按钮，不重新解析 Markdown、不重建正文 DOM。

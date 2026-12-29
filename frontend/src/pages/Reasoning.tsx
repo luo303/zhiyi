@@ -2,10 +2,7 @@ import { BookOpen, Brain, ChevronDown, FileText, Files, ListTree, LoaderCircle, 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ToolTraceItem } from '../types'
 import { buildReasoningTimeline } from '../chat/reasoning-timeline.ts'
-
-function formatSeconds(ms: number): string {
-  return `${(Math.max(0, ms) / 1000).toFixed(1)}s`
-}
+import { formatSeconds } from '../chat/duration.ts'
 
 function LiveTimer({ startedAt }: { startedAt: number }) {
   const [now, setNow] = useState(() => Date.now())
