@@ -146,6 +146,9 @@ def _context_view(index: int, context: dict) -> dict:
         "slide": context.get("slide"),
         "document_version": context.get("document_version"),
         "snippet": context["content"],
+        "kind": context.get("kind", "text"),
+        "visual_id": context.get("visual_id"),
+        "source_span": context.get("source_span"),
     }
 
 
