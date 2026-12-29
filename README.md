@@ -4,7 +4,7 @@
 
 > **当前状态（2026-12-27）：已支持多工具课程对话 Agent、对话流式思考与停止恢复、课程智能界面、练习、文档版本管理、长期记忆与检索评测（v1/v2）。** 已打通注册登录、课程、文档上传到 MinIO、PDF/Markdown/PPTX/DOCX 解析、切分、平台内置 Embedding、PostgreSQL 切片事实与 Elasticsearch 混合检索（`msearch` 单次往返 BM25+向量+RRF）、每课程多会话、`CourseAgent` 多轮工具循环（资料列表 / 大纲浏览 / 连续阅读 / 混合检索 / 精确关键词查找，原生 `tools` 优先并在明确 400 不支持时降级 `<tool_call>` 文本协议）、BYOK 对话模型（被动解析思考过程并流式展示、停止立即断开上游并保存部分回答）、后端全局引用映射、跨会话长期记忆和 React 前端；并基于全部 9 份授权课件建立了 v1 40 题基线，扩充到 v2 120 题（含不可回答题）的 RAG 检索黄金集与可复现评测脚本。
 >
-> 暂不包含：OCR、持久化后台任务。
+> 可选视觉模型支持扫描页转写。暂未接入独立 OCR 引擎或持久化后台任务。
 
 ## 已实现功能
 
@@ -13,7 +13,7 @@
 - **文档入库**：上传原文到 MinIO → 解析 → 切分 → 平台内置 Embedding（SiliconFlow `BAAI/bge-m3`）→ 切片写入 PostgreSQL、全文与向量写入 Elasticsearch。
 - **[资料版本](docs/document-versions.md)**：展开资料后上传新版、切回旧版或删除全部版本。新版就绪后才会切换。删除会清除关联练习，历史回答和引用快照保留。
 - **[学习界面](docs/study.md)**：输入主题后由模型自动选择展示形式，也可以在输入框下方指定知识地图、术语速查、时间线、易错辨析、自查清单、数值对比、对比表、分步讲解、复习卡或小测。新会话提供可编辑的示例问题。点击正文引用角标可弹出卡片查看对应版本的具体切片原文（默认不展示底部引用列表）。复习页按课程汇总当前版本的练习，支持翻卡、单选判分和再练。需要模型遵循表格格式，无法解析时显示原回答。
-- **解析格式**：PDF（文本型，不含 OCR）、Markdown、PPTX、DOCX；失败文档可重试。
+- **解析格式**：PDF、Markdown、PPTX、DOCX。支持[视觉解析和原图引用](docs/visual-ingestion.md)、原生表格与图表源码切分、失败重试和从旧资料创建新解析版本。
 - **问答（CourseAgent 多工具循环）**：每个课程可有多个会话；`CourseAgent` 装配 5 个课程工具（`list_documents`、`get_document_outline`、`read_document`、`search_hybrid`、`search_keyword`），对话时由模型按需多轮调用工具并决定何时作答：具体问题用混合检索或精确关键词查找，宽泛复习（如“帮助我复习软件测试”）浏览资料列表/大纲并按 `seq` 连续阅读原文，而不是只靠一次混合检索 top-8。默认预算 12 轮工具决策 / 40 次工具调用，支持同参数缓存、超预算上下文折叠与全局引用编号池；单次输出上限默认 8192 tokens（思考与正文共享），达到上限被截断（`finish_reason='length'`）时自动续写最多 3 次，超限明确提示发送“继续”。详见 [docs/chat-agent.md](docs/chat-agent.md)。
 - **引用与流式输出**：SSE 流式返回思考增量（`reasoning`）、正文增量（`token`）、工具轨迹事件（`tool`）以及阶段状态与心跳；工具轮“我先查一下”等前言转入思考面板而不混入正文；思考面板把思考文本段与工具查阅步骤**按时间顺序交错展示**，完成后收起显示耗时与查阅次数；正文平滑打字机 + Markdown 限帧渲染，引用角标只映射到本轮工具真实取回并登记的切片，**默认不显示底部引用列表**，点击角标 `[n]` 弹出精致引用详情卡片（文档名、版本、页码/幻灯片、完整切片原文、上一处/下一处切换、Esc/外部点击关闭）；点击停止立即关闭上游模型连接，已输出的部分回答与工具轨迹持久化保存（`status='stopped'`，刷新后仍在，不生成练习、不参与记忆提炼）；切换会话/切面板不中断流式生成，多个会话可并行生成。详见 [docs/chat-streaming.md](docs/chat-streaming.md) 与 [docs/chat-agent.md](docs/chat-agent.md)。
 - **BYOK 对话模型**：用户在“模型设置”中填写 OpenAI Chat Completions 兼容接口、模型和 API Key；Key 使用 Fernet 加密保存在服务端，接口不回显。
@@ -32,7 +32,7 @@
 | Embedding | 平台内置 SiliconFlow `BAAI/bge-m3`，1024 维 |
 | 对话模型 | 用户 BYOK，OpenAI Chat Completions 协议（`stream=true`；原生 `tools` 优先，明确 400 不支持工具时自动降级 `<tool_call>` 文本协议） |
 | 长期记忆提炼 | 后台使用用户 BYOK 对话模型；平台 Embedding 生成记忆向量 |
-| 文档解析 | `pypdf`、`python-pptx`、`python-docx`；Markdown 按 UTF-8 读取 |
+| 文档解析 | `pypdf`、`pypdfium2`、Pillow、`python-pptx`、`python-docx`，复杂幻灯片整页渲染需 LibreOffice |
 | 前端 | React 19 + TypeScript + Vite 8，GSAP，Lucide 图标，react-markdown + remark-gfm |
 | 异步 | FastAPI `BackgroundTasks`（文档入库与记忆提炼；仅 MVP 演示使用，非持久化队列） |
 | 测试 | pytest + FastAPI TestClient；集成测试用假 Embedding/LLM，不消耗外部模型额度 |
@@ -122,7 +122,7 @@ docker compose -p zhiyi-dev -f deploy/compose.infra.yml --env-file .env up -d
 # 4. 执行数据库迁移（服务启动时不会自动迁移）
 PYTHONPATH=backend .venv/bin/python -m app.db.migrate up
 # 迁移 0005 会启用 PostgreSQL vector 扩展（compose 已使用 pgvector/pgvector:pg16 镜像）；
-# 0008/0009 为 messages 增加 reasoning、reasoning_ms 与 status 列；0010 增加 tool_trace 列
+# 0008/0009 增加消息思考字段和状态，0010 增加 tool_trace，0011 增加视觉解析
 
 # 5. 启动 API
 .venv/bin/python -m uvicorn app.main:app --app-dir backend --reload
@@ -135,13 +135,19 @@ cd frontend && npm install && npm run dev
 
 现有 `.env` 中的旧配置项会被忽略。`APP_SECRET_KEY` 同时用于 JWT 签名和 BYOK 密钥加密；修改它会导致已保存的对话模型 Key 无法解密，需要在页面重新配置。
 
+## 可选的视觉模型
+
+更新依赖并手动执行迁移至 0011。在「模型设置 → 视觉模型」填写公网 HTTPS 的 OpenAI 兼容 Chat Completions 服务、模型名和 Key，或复制当前对话配置。测试连接会发送一张随机数字图并产生一次调用。保存后可在资料栏选择基础、智能或全页解析。未配置时沿用基础解析，不会自动发送图片。旧资料选择「重新解析」生成新版本。
+
+PDF 和 PPTX 全页模式会向用户的视觉服务发送页面截图及相关文字。智能模式自动筛选。复杂幻灯片需安装 LibreOffice 和相应中文字体，可通过 `LIBREOFFICE_PATH` 指定 soffice 可执行文件。用量上限、失败处理、原图访问和部署注意事项见[视觉解析说明](docs/visual-ingestion.md)。
+
 ## BYOK 对话模型
 
 - 平台内置 Embedding，不需要用户配置；对话模型由用户自行填写。
 - 支持的协议是 OpenAI **Chat Completions**：接口地址可以填 Base URL（如 `https://host/v2`）或完整 `/chat/completions` 地址。
 - MVP 不接受 `/responses` 地址；`/v1/responses` 这类地址会在保存或发送时被拒绝并给出提示。
 - API Key 以 Fernet 密文保存在 PostgreSQL，响应、日志和前端页面都不回显。
-- 每个用户保留一份当前配置；修改模型/地址时可留空 API Key 以沿用旧 Key。
+- 每个用户保留一份当前配置；同一服务修改模型名称时可留空 API Key，更换服务来源需重新填写。
 - 课程对话优先使用原生 `tools` 参数；若上游首次请求返回明确拒绝 `tools`/`function` 的 HTTP 400，会自动降级为 `<tool_call>` 文本协议。工具循环预算可通过环境变量调整：`AGENT_NATIVE_TOOLS`（默认 `true`）、`AGENT_MAX_TOOL_ROUNDS`（默认 `12`）、`AGENT_MAX_TOOL_CALLS`（默认 `40`）、`AGENT_TOOL_CONTEXT_CHARS`（默认 `90000`）、`AGENT_MAX_REGISTRY_SIZE`（默认 `200`）。
 - 长期记忆提炼也使用当前配置的对话模型：每轮回答完成后会在后台额外调用一次进行非流式提炼（模式为 `off` 时除外）。不想额外消耗模型额度时，可在“记忆”页切到 `off`。
 
@@ -157,7 +163,7 @@ cd frontend && npm install && npm run dev
 
 ## 数据库迁移
 
-0006 引入文档版本，0007 引入练习，0008/0009 引入消息思考内容、思考耗时与完成状态，0010 引入仅展示用的工具调用轨迹 `tool_trace`。已有原生迁移的环境执行 `up` 至 10。重构前的 Alembic 表与当前迁移不兼容，请使用独立数据库、ES 索引前缀和 MinIO 桶，保留旧数据。
+0006 引入文档版本，0007 引入练习，0008/0009 引入消息思考内容、思考耗时与完成状态，0010 引入仅展示用的工具调用轨迹 `tool_trace`。0011 引入视觉模型设置、图片资源和切片关联。已有原生迁移的环境执行 `up` 至 11。重构前的 Alembic 表与当前迁移不兼容，请使用独立数据库、ES 索引前缀和 MinIO 桶，保留旧数据。
 
 迁移文件在 `backend/migrations/`，命名与 GoForge 一致：`0001_name.up.sql` / `0001_name.down.sql`。执行器以 `schema_migrations` 记录版本和 dirty 状态，先标记 dirty，再在事务中执行 SQL，成功后清除 dirty；中途失败保留 dirty 以便人工恢复。
 
@@ -222,7 +228,7 @@ PYTHONPATH=backend .venv/bin/python eval/run_retrieval_eval.py --run --output ev
 
 ## 已知限制（MVP）
 
-- 不支持扫描版 PDF / OCR；解析不到文本会标记失败。
+- 基础解析无法读取纯扫描 PDF，请启用视觉解析。图表识别可能误判数字或连线，请结合原图核对。
 - 思考展示为被动解析：只有上游模型实际返回 `reasoning_content` / `reasoning` 或正文开头 `<think>` 标签时才显示思考内容，不额外传开启思考的参数、不伪造思考。
 - 停止或断连时仅当已有非空正文才落库 `stopped` 部分回答；纯检索/纯思考阶段中断只保留用户提问。API 进程被强杀（非优雅断开）时在途内存中的增量不会自动落库。
 - 文档处理在 API 进程的 `BackgroundTasks` 中执行；进程处理中被重启时，文档可能停留在“处理中”，没有自动恢复。
