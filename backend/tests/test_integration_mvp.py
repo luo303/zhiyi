@@ -615,6 +615,69 @@ def test_visual_budget_and_partial_version(client, fake_models, monkeypatch):
     assert client.delete(settings, headers=owner).status_code == 204
     assert client.post(base + "/reparse?vision_mode=smart", headers=owner).status_code == 409
 
+def test_coarse_vision_fallback_keeps_unstructured_content(client, fake_models, monkeypatch):
+    import io
+    from docx import Document
+    from PIL import Image
+    from app.clients import vision
+    from app.core.config import get_settings
+    from app.db.connection import connect
+
+    owner = _register(client, "coarse")
+    course = _create_course(client, owner)["id"]
+    _configure_model(client, owner)
+    assert client.put("/api/v1/model-settings/vision", headers=owner,
+                      json={"reuse_chat": True}).status_code == 200
+    monkeypatch.setattr(get_settings(), "vision_max_concurrency", 1)
+    attempts = []
+
+    def strict(config, png, context):
+        attempts.append("strict")
+        raise vision.VisionError("视觉输出被截断，请提高输出上限", coarse=True)
+
+    def coarse(config, png, context):
+        attempts.append("coarse")
+        assert png.startswith(b"\x89PNG")
+        return vision.Extraction(type="text", text="伪代码：for i in n",
+                                 uncertain=["仅粗略转写，未经结构化校验"])
+
+    monkeypatch.setattr(vision, "recognize", strict)
+    monkeypatch.setattr(vision, "recognize_coarse", coarse)
+    doc = Document()
+    doc.add_paragraph("原文")
+    data = io.BytesIO()
+    Image.new("RGB", (100, 100), "purple").save(data, "PNG")
+    doc.add_picture(data)
+    buf = io.BytesIO()
+    doc.save(buf)
+    url = f"/api/v1/courses/{course}/documents"
+    assert client.post(url, headers=owner, files={"file": ("notes.docx", buf.getvalue())}).status_code == 202
+    row, = client.get(url, headers=owner).json()
+    assert attempts == ["strict", "coarse"]
+    assert row["status"] == "ready" and row["vision_status"] == "partial"
+    stats = row["vision_stats"]
+    assert stats["calls"] == 2 and stats["failed"] == 1 and stats["recognized"] == 1
+    assert any("粗略" in issue for issue in stats["issues"])
+    with connect() as conn:
+        kinds = [r["kind"] for r in conn.execute(
+            "SELECT kind FROM chunks WHERE document_id=%s", (row["id"],)).fetchall()]
+    assert "visual_uncertain" in kinds and "visual" not in kinds
+    # A coarse result is not reused across versions; the next reparse retries strict first.
+    attempts.clear()
+    assert client.post(f"/api/v1/documents/{row['id']}/reparse", headers=owner).status_code == 202
+    assert attempts == ["strict", "coarse"]
+    # Fatal configuration errors do not trigger the coarse prompt.
+    def fatal(config, png, context):
+        attempts.append("fatal")
+        raise vision.VisionError("视觉接口返回 HTTP 401", fatal=True)
+
+    attempts.clear()
+    monkeypatch.setattr(vision, "recognize", fatal)
+    assert client.post(url, headers=owner, files={"file": ("other.docx", buf.getvalue())}).status_code == 202
+    failed, = [d for d in client.get(url, headers=owner).json() if d["filename"] == "other.docx"]
+    assert failed["vision_stats"]["calls"] == 1 and attempts == ["fatal"]
+
+
 def test_interrupted_ingestion_retry_rejects_live_worker(client, fake_models):
     from app.db.connection import connect
 

@@ -87,6 +87,44 @@ def test_visual_protocol_and_invalid_responses(monkeypatch):
         vision.PublicHTTPS("127.0.0.1").connect()
 
 
+def test_coarse_recognition_uses_plain_text_prompt_and_marks_uncertain(monkeypatch):
+    payloads = []
+
+    def request(config, payload):
+        payloads.append(payload)
+        return {"choices": [{"message": {"content": "粗体标题\n关键数值：42"}}]}
+
+    monkeypatch.setattr(vision, "_request", request)
+    result = vision.recognize_coarse({"model": "vl"}, b"sample", "上文")
+    assert result.type == "text" and result.text == "粗体标题\n关键数值：42"
+    assert result.uncertain == ["仅粗略转写，未经结构化校验"]
+    prompt = payloads[0]["messages"][0]["content"]
+    assert prompt == vision.COARSE_PROMPT and '{"type"' not in prompt and "不输出 JSON" in prompt
+    assert payloads[0]["messages"][1]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_coarse_recognition_rejects_empty_or_truncated_output(monkeypatch):
+    for answer in ({"choices": [{"message": {"content": "  "}}]},
+                   {"choices": [{"message": {"content": "半截"}, "finish_reason": "length"}]}):
+        monkeypatch.setattr(vision, "_request", lambda config, payload, a=answer: a)
+        with pytest.raises(vision.VisionError) as failure:
+            vision.recognize_coarse({"model": "vl"}, b"sample", "")
+        assert not failure.value.coarse and not failure.value.fatal
+
+
+def test_structured_failures_are_marked_for_coarse_fallback(monkeypatch):
+    cases = [
+        {"choices": [{"message": {"content": "半截"}, "finish_reason": "length"}]},
+        {"choices": [{"message": {"content": "不是 JSON"}}]},
+        {"choices": [{"message": {"content": '{"type":"table","headers":["a"],"rows":[]}'}}]},
+    ]
+    for answer in cases:
+        monkeypatch.setattr(vision, "_request", lambda config, payload, a=answer: a)
+        with pytest.raises(vision.VisionError) as failure:
+            vision.recognize({"model": "vl"}, b"sample", "")
+        assert failure.value.coarse and not failure.value.retry and not failure.value.fatal
+
+
 def test_visual_chunks_keep_rows_and_flag_uncertainty():
     result = vision.Extraction(type="table", headers=["编号", "数值"],
                                rows=[[str(i), "例" * 180] for i in range(10)] + [["11", None]])

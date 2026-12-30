@@ -102,19 +102,29 @@ def enrich(doc: dict, data: bytes, sections: list[ParsedSection]):
     stopped = threading.Event()
 
     def recognize(item, context):
+        def call(fn):
+            with budget_lock:
+                if stopped.is_set():
+                    raise vision.VisionError("视觉服务配置异常，已停止请求")
+                if stats["calls"] >= settings.vision_max_calls_per_document:
+                    raise vision.VisionError("达到本次调用上限")
+                stats["calls"] += 1
+            return fn()
+
         with gate:
             for attempt in range(settings.vision_max_retries + 1):
-                with budget_lock:
-                    if stopped.is_set():
-                        raise vision.VisionError("视觉服务配置异常，已停止请求")
-                    if stats["calls"] >= settings.vision_max_calls_per_document:
-                        raise vision.VisionError("达到本次调用上限")
-                    stats["calls"] += 1
                 try:
-                    return vision.recognize(doc, item.png, context)
+                    return call(lambda: vision.recognize(doc, item.png, context))
                 except vision.VisionError as exc:
                     if exc.fatal:
                         stopped.set()
+                    if exc.coarse:
+                        try:
+                            return call(lambda: vision.recognize_coarse(doc, item.png, context))
+                        except vision.VisionError as coarse_exc:
+                            if coarse_exc.fatal:
+                                stopped.set()
+                            raise
                     if not exc.retry or attempt == settings.vision_max_retries:
                         raise
                     time.sleep(2**attempt)
@@ -155,7 +165,9 @@ def enrich(doc: dict, data: bytes, sections: list[ParsedSection]):
                     groups[item.section].extend(visual_chunks(section, result, visual_id, item.label))
                     stats["recognized"] += 1
                     if result.uncertain:
-                        issue(section, item, "部分细节需核对原图")
+                        reason = ("结构化提取失败，已降级粗略转写" if result.uncertain == [vision.COARSE_UNCERTAIN]
+                                  else "部分细节需核对原图")
+                        issue(section, item, reason)
                 except vision.VisionError as exc:
                     issue(section, item, str(exc))
             _progress(doc["id"], stats)
